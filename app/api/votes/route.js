@@ -12,17 +12,27 @@ export async function POST(req) {
   const voter = s.v || newVoterId();
   const body = await req.json().catch(() => ({}));
   const responseId = Number(body.response_id);
+  const askedQuestion = body.question_id ? Number(body.question_id) : null;
   if (!responseId) return fail('Mangler tiltak', 400);
 
   try {
     const sb = db();
     const { data: r, error: rErr } = await sb
       .from('responses')
-      .select('id, question_id, questions(phase)')
+      .select('id, question_id, merged_into')
       .eq('id', responseId)
       .single();
-    if (rErr || !r) return fail('Fant ikke tiltaket. Det kan være slettet av verten.', 404);
-    if (r.questions?.phase !== 'vote') return fail('Prioriteringen er avsluttet.', 403);
+    if (rErr || !r || r.merged_into) return fail('Fant ikke tiltaket. Det kan være slettet eller slått sammen av verten.', 404);
+    const voteQuestionId = askedQuestion || r.question_id;
+    const { data: vq } = await sb
+      .from('questions')
+      .select('id, phase, source_question_id, votes_per_person')
+      .eq('id', voteQuestionId)
+      .single();
+    if (!vq) return fail('Fant ikke spørsmålet', 404);
+    if ((vq.source_question_id || vq.id) !== r.question_id) return fail('Tiltaket hører ikke til denne avstemmingen', 400);
+    if (vq.phase !== 'vote') return fail('Prioriteringen er avsluttet.', 403);
+    r.question_id = vq.id; // stemmen registreres på avstemmingsspørsmålet
 
     const { data: conf } = await sb
       .from('vote_confirmations')
@@ -46,8 +56,9 @@ export async function POST(req) {
       const { count } = await sb
         .from('responses')
         .select('id', { count: 'exact', head: true })
-        .eq('question_id', r.question_id);
-      const limit = Math.min(WORKSHOP.votesPerPerson || 3, count || 0);
+        .eq('question_id', vq.source_question_id || vq.id)
+        .is('merged_into', null);
+      const limit = Math.min(vq.votes_per_person || WORKSHOP.votesPerPerson || 3, count || 0);
       if (mine.length >= limit) {
         return fail(`Du har brukt alle ${limit} valgene. Fjern ett for å velge et nytt.`, 400);
       }

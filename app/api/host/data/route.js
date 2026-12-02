@@ -1,6 +1,7 @@
 import { isHost } from '@/lib/session';
 import { db } from '@/lib/supabase';
 import { json, fail } from '@/lib/http';
+import { loadAll } from '@/lib/load';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,21 +9,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(req) {
   if (!isHost(req)) return fail('Kun for vert', 401);
   try {
-    const sb = db();
-    const [c, q, r, v, k] = await Promise.all([
-      sb.from('categories').select('*').order('sort_order').order('id'),
-      sb.from('questions').select('*').order('sort_order').order('id'),
-      sb.from('responses').select('*').order('created_at'),
-      sb.from('votes').select('response_id,question_id,voter_id'),
-      sb.from('vote_confirmations').select('question_id,voter_id'),
-    ]);
-    const err = c.error || q.error || r.error || v.error || k.error;
-    if (err) return fail(err);
-    const categories = c.data.map((cat) => ({
+    const all = await loadAll(db());
+    const categories = all.categories.map((cat) => ({
       ...cat,
-      questions: q.data.filter((x) => x.category_id === cat.id),
+      questions: all.questions.filter((x) => x.category_id === cat.id),
     }));
-    return json({ categories, responses: r.data, votes: v.data, confirmations: k.data });
+    return json({ ...all, categories, questions: all.questions });
   } catch (e) {
     return fail(e);
   }

@@ -11,6 +11,7 @@ export async function POST(req) {
   const body = await req.json().catch(() => ({}));
   const questionId = Number(body.question_id);
   const answer = String(body.answer || '').trim();
+  const linkId = body.link_response_id ? Number(body.link_response_id) : null;
   if (!questionId) return fail('Mangler spørsmål', 400);
   if (!answer) return fail('Svaret er tomt', 400);
   if (answer.length > 4000) return fail('Svaret er for langt (maks 4000 tegn)', 400);
@@ -19,16 +20,17 @@ export async function POST(req) {
     const sb = db();
     const { data: q, error: qErr } = await sb
       .from('questions')
-      .select('id, phase, categories(is_open)')
+      .select('id, phase, kind, categories(is_open)')
       .eq('id', questionId)
       .single();
     if (qErr || !q) return fail('Fant ikke spørsmålet', 404);
     if (!q.categories?.is_open) return fail('Verten har stengt denne kategorien', 403);
     if (q.phase && q.phase !== 'answer') return fail('Svarrunden er avsluttet. Nå prioriterer vi tiltakene.', 403);
+    if (q.kind && q.kind !== 'text') return fail('Dette spørsmålet tar ikke imot fritekstsvar.', 403);
 
     const { data, error } = await sb
       .from('responses')
-      .insert({ question_id: questionId, group_name: s.g, author: s.n || null, answer })
+      .insert({ question_id: questionId, group_name: s.g, author: s.n || null, answer, link_response_id: linkId })
       .select()
       .single();
     if (error) return fail(error);

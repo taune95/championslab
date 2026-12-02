@@ -15,6 +15,7 @@ export async function POST(req) {
     if (error) return fail(error);
     const { error: e1 } = await sb.from('vote_confirmations').delete().gt('id', 0);
     if (e1) return fail(e1);
+    await sb.from('workshop_state').update({ view: null, active_question_id: null, active_category_id: null }).eq('id', 1);
     const { error: e2 } = await sb.from('questions').update({ phase: 'answer', phase_changed_at: null }).gt('id', 0);
     if (e2) return fail(e2);
     return json({ ok: true });

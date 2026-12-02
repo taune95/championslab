@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { WORKSHOP } from '@/lib/config';
+import { SummaryView, PlanTable } from '@/components/Flow';
+import { sourceId, visible, summary, planRows, buildSteps } from '@/lib/flow';
 
-// Storskjerm for prioritering. Uten ?q= følger siden automatisk det spørsmålet
-// verten sist startet eller avsluttet prioritering på.
+// Storskjerm. Når verten styrer fremdriften, viser skjermen steget deltakerne følger.
+// Ellers følger den spørsmålet verten sist startet eller avsluttet prioritering på (eller ?q=).
 export default function PriorityScreen() {
   const [data, setData] = useState(null);
   const [fixedId, setFixedId] = useState(null);
@@ -32,8 +34,16 @@ export default function PriorityScreen() {
 
   const view = useMemo(() => {
     if (!data) return null;
+    const ctx = { ...data, votes: data.votes || [], plan: data.plan || [], volunteers: data.volunteers || [] };
     const all = data.categories.flatMap((c) => c.questions.map((q) => ({ ...q, category: c })));
+    const st = data.state;
+    if (!fixedId && st?.view === 'summary') {
+      const c = data.categories.find((x) => x.id === st.active_category_id);
+      return { summaryTitle: `Oppsummering av ${c?.title || ''}`, sections: summary(ctx, st.active_category_id) };
+    }
+    if (!fixedId && st?.view === 'final') return { summaryTitle: 'Resultat av workshopen', sections: summary(ctx, null) };
     let q = fixedId ? all.find((x) => x.id === fixedId) : null;
+    if (!q && st?.view === 'question') q = all.find((x) => x.id === st.active_question_id);
     if (!q) {
       const active = all
         .filter((x) => x.phase === 'vote' || x.phase === 'result')
@@ -45,7 +55,9 @@ export default function PriorityScreen() {
     }
     if (!q) return { empty: true };
 
-    const rs = data.responses.filter((r) => r.question_id === q.id);
+    const number = buildSteps(data.categories, data.questions || all).steps.find((s) => s.question_id === q.id)?.number;
+    if (q.kind === 'plan') return { q, number, plan: planRows(q, data.responses, ctx.plan, ctx.volunteers) };
+    const rs = visible(data.responses, sourceId(q));
     const votes = (data.votes || []).filter((v) => v.question_id === q.id);
     const count = {};
     for (const v of votes) count[v.response_id] = (count[v.response_id] || 0) + 1;
@@ -61,7 +73,7 @@ export default function PriorityScreen() {
           : order(a.group_name) - order(b.group_name) || a.created_at.localeCompare(b.created_at)
       );
     const max = Math.max(1, ...items.map((x) => x.votes));
-    return { q, items, voters, confirmed, max, showCounts };
+    return { q, number, items, voters, confirmed, max, showCounts };
   }, [data, fixedId, showLive]);
 
   return (
@@ -82,14 +94,31 @@ export default function PriorityScreen() {
         </div>
       )}
 
-      {view?.q && (
+      {view?.sections && (
+        <section className="pscreen-body pscreen-summary">
+          <SummaryView title={view.summaryTitle} sections={view.sections} />
+        </section>
+      )}
+
+      {view?.q && view.plan && (
         <section className="pscreen-body">
           <p className="pscreen-cat">{view.q.category.title}</p>
+          <h1>{view.q.text}</h1>
+          <PlanTable rows={view.plan} />
+        </section>
+      )}
+
+      {view?.q && !view.plan && (
+        <section className="pscreen-body">
+          <p className="pscreen-cat">
+            {view.q.category.title}
+            {view.number ? `. Spørsmål ${view.number}` : ''}
+          </p>
           <h1>{view.q.text}</h1>
           <p className="pscreen-status">
             {view.q.phase === 'vote' && (
               <>
-                <span className="dot" aria-hidden /> Velg dine {Math.min(WORKSHOP.votesPerPerson || 3, view.items.length)}{' '}
+                <span className="dot" aria-hidden /> Velg dine {Math.min(view.q.votes_per_person || WORKSHOP.votesPerPerson || 3, view.items.length)}{' '}
                 viktigste tiltak på mobilen og trykk «Bekreft valgene». {view.confirmed}{' '}
                 {view.confirmed === 1 ? 'person' : 'personer'} har bekreftet.
               </>
@@ -99,7 +128,8 @@ export default function PriorityScreen() {
                 Resultat. {view.voters} {view.voters === 1 ? 'person' : 'personer'} stemte.
               </>
             )}
-            {view.q.phase === 'answer' && <>Gruppene sender inn forslag. {view.items.length} forslag så langt.</>}
+            {view.q.phase === 'answer' && view.q.kind === 'vote' && <>Avstemmingen åpner snart. {view.items.length} forslag.</>}
+            {view.q.phase === 'answer' && view.q.kind !== 'vote' && <>Gruppene sender inn forslag. {view.items.length} forslag så langt.</>}
           </p>
 
           <ol

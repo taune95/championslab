@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Header, { logout } from '@/components/Header';
 import { WORKSHOP } from '@/lib/config';
+import { ContextBlocks, SummaryView } from '@/components/Flow';
 
 const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 
@@ -68,7 +69,9 @@ export default function WorkshopPage() {
         {error && <p className="notice">{error}</p>}
         {!data && !error && <p className="muted">Henter innhold ...</p>}
 
-        {data && !active && (
+        {data?.flow && <FlowView data={data} byQuestion={byQuestion} onChange={load} />}
+
+        {data && !data.flow && !active && (
           <>
             <h1>{WORKSHOP.title}</h1>
             <p className="lead">{WORKSHOP.subtitle}</p>
@@ -119,7 +122,7 @@ export default function WorkshopPage() {
           </>
         )}
 
-        {data && active && (
+        {data && !data.flow && active && (
           <>
             <button className="back" onClick={() => setActiveId(null)}>
               Til oversikten
@@ -146,14 +149,193 @@ export default function WorkshopPage() {
   );
 }
 
-function QuestionCard({ index, question, responses, ballot, onChange }) {
+function QuestionCard({ index, question, responses, ballot, onChange, linkOptions }) {
   if (ballot?.phase === 'vote') return <VoteCard index={index} question={question} ballot={ballot} onChange={onChange} />;
   if (ballot?.phase === 'result') return <ResultCard index={index} question={question} ballot={ballot} />;
-  return <AnswerCard index={index} question={question} responses={responses} onChange={onChange} />;
+  if (question.kind === 'vote') return <WaitingCard index={index} question={question} ballot={ballot} />;
+  if (question.kind === 'plan')
+    return (
+      <section className="question" id={`q-${question.id}`}>
+        <p className="q-index">Spørsmål {index}</p>
+        <h2>{question.text}</h2>
+        <p className="muted">Handlingsplanen vises her når verten aktiverer den.</p>
+      </section>
+    );
+  return <AnswerCard index={index} question={question} responses={responses} onChange={onChange} linkOptions={linkOptions} />;
 }
 
-function AnswerCard({ index, question, responses, onChange }) {
+// Følg verten: viser steget verten har aktivert for alle
+function FlowView({ data, byQuestion, onChange }) {
+  const f = data.flow;
+  const q = f.question;
+  return (
+    <div className="flow">
+      <div className="flow-head">
+        {f.category && <p className="flow-phase">{f.category.title}</p>}
+        {f.view === 'question' && f.number && (
+          <p className="flow-step">
+            Spørsmål {f.number} av {f.totalQuestions}
+          </p>
+        )}
+      </div>
+
+      {f.view === 'question' && q && (
+        <>
+          <ContextBlocks blocks={f.context} />
+          {q.kind === 'plan' ? (
+            <PlanCard question={q} rows={f.plan || []} name={data.name} onChange={onChange} />
+          ) : (
+            <QuestionCard
+              index={f.number}
+              question={q}
+              responses={byQuestion[q.id] || []}
+              ballot={data.ballots?.[q.id]}
+              linkOptions={f.linkOptions}
+              onChange={onChange}
+            />
+          )}
+        </>
+      )}
+
+      {f.view === 'summary' && <SummaryView title={`Oppsummering av ${f.category?.title || ''}`} sections={f.summary} />}
+      {f.view === 'final' && <SummaryView title="Resultat av workshopen" sections={f.summary} />}
+    </div>
+  );
+}
+
+// Avstemmingen er ikke åpnet ennå: viser forslagene som skal prioriteres
+function WaitingCard({ index, question, ballot }) {
+  return (
+    <section className="question" id={`q-${question.id}`}>
+      <p className="q-index">Spørsmål {index}</p>
+      <h2>{question.text}</h2>
+      {question.help_text && <p className="muted">{question.help_text}</p>}
+      <div className="waiting-box">
+        <p className="confirmed-title">Avstemmingen åpner snart</p>
+        <p>Verten rydder i forslagene og slår sammen like innspill. Du får beskjed her når du kan stemme.</p>
+      </div>
+      {ballot?.options?.length > 0 && (
+        <ul className="ranking">
+          {ballot.options.map((o) => (
+            <li key={o.id}>
+              <span className="rank-body">
+                <span className="answer-text">{o.answer}</span>
+                <span className="answer-meta">
+                  {o.group_name}
+                  {o.link ? `. Støtter: ${o.link}` : ''}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// Handlingsplan: deltakeren kan melde seg som ansvarlig eller bidragsyter
+function PlanCard({ question, rows, name, onChange }) {
+  const [myName, setMyName] = useState(name || '');
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState('');
+
+  async function volunteer(row, role, on) {
+    setError('');
+    let n = myName.trim();
+    if (on && !n) {
+      n = (window.prompt('Skriv navnet ditt') || '').trim();
+      if (!n) return;
+      setMyName(n);
+    }
+    setBusy(`${row.id}-${role}`);
+    try {
+      const r = await fetch('/api/plan/volunteer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ response_id: row.id, role, on, name: n }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      await onChange();
+    } catch (err) {
+      setError(err.message || 'Noe gikk galt. Prøv igjen.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const fmtDate = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('nb-NO', { day: 'numeric', month: 'long' }) : '');
+
+  return (
+    <section className="question" id={`q-${question.id}`}>
+      <h2>{question.text}</h2>
+      {question.help_text && <p className="muted">{question.help_text}</p>}
+      {error && <p className="error">{error}</p>}
+      {!rows.length && <p className="muted">Oppgavene fra forrige spørsmål vises her når verten har bekreftet dem.</p>}
+      <ul className="plan-cards">
+        {rows.map((row) => {
+          const owners = row.volunteers.filter((v) => v.role === 'owner');
+          const helpers = row.volunteers.filter((v) => v.role === 'contributor');
+          const iOwn = owners.some((v) => v.mine);
+          const iHelp = helpers.some((v) => v.mine);
+          return (
+            <li key={row.id} className="plan-card">
+              <p className="plan-task">{row.task}</p>
+              {row.link && <p className="answer-meta">Tiltak: {row.link}</p>}
+              <dl className="plan-fields">
+                <dt>Ansvarlig</dt>
+                <dd>
+                  {row.owner || 'Ikke fordelt'}
+                  {row.owner && !row.owner_confirmed ? ' (ikke bekreftet)' : ''}
+                </dd>
+                {row.first_step && (
+                  <>
+                    <dt>Første steg</dt>
+                    <dd>{row.first_step}</dd>
+                  </>
+                )}
+                {row.due_date && (
+                  <>
+                    <dt>Frist</dt>
+                    <dd>{fmtDate(row.due_date)}</dd>
+                  </>
+                )}
+                {row.outcome && (
+                  <>
+                    <dt>Ønsket resultat</dt>
+                    <dd>{row.outcome}</dd>
+                  </>
+                )}
+              </dl>
+              {(owners.length > 0 || helpers.length > 0) && (
+                <p className="answer-meta">
+                  {owners.length > 0 && `Vil være ansvarlig: ${owners.map((v) => v.name).join(', ')}. `}
+                  {helpers.length > 0 && `Vil bidra: ${helpers.map((v) => v.name).join(', ')}.`}
+                </p>
+              )}
+              <div className="plan-actions">
+                <button
+                  className={`btn ${iOwn ? 'btn-secondary' : 'btn-primary'}`}
+                  disabled={busy !== null}
+                  onClick={() => volunteer(row, 'owner', !iOwn)}
+                >
+                  {iOwn ? 'Trekk meg som ansvarlig' : 'Jeg tar ansvar'}
+                </button>
+                <button className="btn btn-secondary" disabled={busy !== null} onClick={() => volunteer(row, 'contributor', !iHelp)}>
+                  {iHelp ? 'Trekk meg som bidragsyter' : 'Jeg bidrar'}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) {
   const [draft, setDraft] = useState('');
+  const [linkId, setLinkId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
@@ -167,7 +349,7 @@ function AnswerCard({ index, question, responses, onChange }) {
       const r = await fetch('/api/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question_id: question.id, answer: draft }),
+        body: JSON.stringify({ question_id: question.id, answer: draft, link_response_id: linkId || null }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
@@ -195,6 +377,19 @@ function AnswerCard({ index, question, responses, onChange }) {
       {question.help_text && <p className="muted">{question.help_text}</p>}
 
       <form onSubmit={submit}>
+        {linkOptions.length > 0 && (
+          <div className="link-pick">
+            <label htmlFor={`l-${question.id}`}>Knytt svaret til</label>
+            <select id={`l-${question.id}`} value={linkId} onChange={(e) => setLinkId(e.target.value)}>
+              <option value="">Velg ...</option>
+              {linkOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.text.length > 90 ? o.text.slice(0, 88) + ' ...' : o.text}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <label className="sr-only" htmlFor={`a-${question.id}`}>
           Svar på spørsmål {index}
         </label>
@@ -208,7 +403,7 @@ function AnswerCard({ index, question, responses, onChange }) {
         />
         {error && <p className="error">{error}</p>}
         <div className="q-actions">
-          <button className="btn btn-primary" disabled={busy || !draft.trim()}>
+          <button className="btn btn-primary" disabled={busy || !draft.trim() || (linkOptions.length > 0 && !linkId)}>
             {busy ? 'Sender ...' : 'Send inn'}
           </button>
           {sent && <span className="ok">Sendt til verten</span>}
@@ -222,6 +417,7 @@ function AnswerCard({ index, question, responses, onChange }) {
             {responses.map((r) => (
               <li key={r.id}>
                 <span className="answer-text">{r.answer}</span>
+                {r.link && <span className="answer-meta">Knyttet til: {r.link}</span>}
                 <span className="answer-meta">
                   {r.author ? `${r.author}, ` : ''}
                   {time(r.created_at)}
@@ -303,7 +499,7 @@ function VoteCard({ index, question, ballot, onChange }) {
       const r = await fetch('/api/votes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ response_id: id }),
+        body: JSON.stringify({ response_id: id, question_id: question.id }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
@@ -356,7 +552,10 @@ function VoteCard({ index, question, ballot, onChange }) {
                 </span>
                 <span className="option-body">
                   <span className="answer-text">{o.answer}</span>
-                  <span className="answer-meta">{o.group_name}</span>
+                  <span className="answer-meta">
+                    {o.group_name}
+                    {o.link ? `. Støtter: ${o.link}` : ''}
+                  </span>
                 </span>
               </button>
             </li>
@@ -393,7 +592,10 @@ function ResultCard({ index, question, ballot }) {
           <li key={o.id} className={ballot.myVotes.includes(o.id) ? 'mine' : ''}>
             <span className="rank">{i + 1}</span>
             <span className="rank-body">
-              <span className="answer-text">{o.answer}</span>
+              <span className="answer-text">
+                {o.answer}
+                {o.selected && <span className="chosen-tag">Tas med videre</span>}
+              </span>
               <span className="bar">
                 <span className="bar-fill" style={{ width: `${(o.votes / max) * 100}%` }} />
               </span>
