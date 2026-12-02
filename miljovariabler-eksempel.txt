@@ -1,0 +1,8 @@
+Disse fem verdiene legger du inn i Vercel under Settings > Environment Variables.
+Navnet til venstre skrives nøyaktig slik det står. Verdien til høyre bytter du ut med din egen.
+
+SUPABASE_URL                https://abcdefghijkl.supabase.co
+SUPABASE_SERVICE_ROLE_KEY   (den hemmelige nøkkelen fra Supabase, starter ofte med sb_secret_ eller eyJ)
+PARTICIPANT_CODE            BDOADV
+HOST_CODE                   (din egen vertskode, for eksempel Vert-Fjord-2026-Kaffe)
+SESSION_SECRET              (en lang tilfeldig tekst, minst 32 tegn, for eksempel fra en passordgenerator)

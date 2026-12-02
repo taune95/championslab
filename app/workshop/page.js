@@ -1,0 +1,410 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Header, { logout } from '@/components/Header';
+import { WORKSHOP } from '@/lib/config';
+
+const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+
+export default function WorkshopPage() {
+  const [data, setData] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/content', { cache: 'no-store' });
+      if (r.status === 401) {
+        window.location.replace('/');
+        return;
+      }
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setData(d);
+      setError('');
+    } catch (err) {
+      setError(`Fikk ikke hentet innholdet. Feilmelding: ${err.message || 'ukjent'}. Vi prøver igjen automatisk.`);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000); // henter nye kategorier, svar og prioriteringer
+    return () => clearInterval(t);
+  }, [load]);
+
+  const byQuestion = useMemo(() => {
+    const m = {};
+    for (const r of data?.responses || []) (m[r.question_id] ||= []).push(r);
+    return m;
+  }, [data]);
+
+  const active = data?.categories.find((c) => c.id === activeId);
+
+  // Spørsmål der prioriteringen er åpen akkurat nå
+  const voting = useMemo(() => {
+    const list = [];
+    for (const c of data?.categories || []) {
+      for (const q of c.questions) if (q.phase === 'vote') list.push({ cat: c, q });
+    }
+    return list;
+  }, [data]);
+
+  function goToQuestion(catId, qId) {
+    setActiveId(catId);
+    setTimeout(() => document.getElementById(`q-${qId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  }
+
+  return (
+    <div className="page">
+      <Header>
+        {data?.group && <span className="group-pill">{data.group}</span>}
+        <button className="btn btn-quiet" onClick={logout}>
+          Logg ut
+        </button>
+      </Header>
+
+      <main className="content">
+        {error && <p className="notice">{error}</p>}
+        {!data && !error && <p className="muted">Henter innhold ...</p>}
+
+        {data && !active && (
+          <>
+            <h1>{WORKSHOP.title}</h1>
+            <p className="lead">{WORKSHOP.subtitle}</p>
+            {voting.map(({ cat, q }) => {
+              const done = data.ballots?.[q.id]?.confirmed;
+              return (
+                <div key={q.id} className={`vote-banner${done ? ' done' : ''}`}>
+                  <div>
+                    <p className="vote-banner-label">{done ? 'Valgene dine er sendt' : 'Prioritering er åpen'}</p>
+                    <p className="vote-banner-text">{q.text}</p>
+                  </div>
+                  <button
+                    className={`btn ${done ? 'btn-secondary' : 'btn-primary'}`}
+                    onClick={() => goToQuestion(cat.id, q.id)}
+                  >
+                    {done ? 'Se valgene' : 'Prioriter nå'}
+                  </button>
+                </div>
+              );
+            })}
+            <div className="tiles">
+              {data.categories.map((c) => {
+                const answered = c.questions.filter((q) => byQuestion[q.id]?.length).length;
+                const isVoting = c.questions.some((q) => q.phase === 'vote');
+                return (
+                  <button
+                    key={c.id}
+                    className={`tile${c.is_open ? '' : ' locked'}`}
+                    disabled={!c.is_open}
+                    onClick={() => {
+                      setActiveId(c.id);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    <span className="tile-title">{c.title}</span>
+                    {c.description && <span className="tile-desc">{c.description}</span>}
+                    <span className="tile-meta">
+                      {!c.is_open
+                        ? 'Åpnes av verten underveis'
+                        : isVoting
+                          ? 'Prioritering pågår'
+                          : `${answered} av ${c.questionCount} spørsmål besvart`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {data && active && (
+          <>
+            <button className="back" onClick={() => setActiveId(null)}>
+              Til oversikten
+            </button>
+            <h1>{active.title}</h1>
+            {active.description && <p className="lead">{active.description}</p>}
+            {!active.is_open && (
+              <p className="notice">Verten har stengt denne kategorien. Svarene dere har sendt, er lagret.</p>
+            )}
+            {active.questions.map((q, i) => (
+              <QuestionCard
+                key={q.id}
+                index={i + 1}
+                question={q}
+                responses={byQuestion[q.id] || []}
+                ballot={data.ballots?.[q.id]}
+                onChange={load}
+              />
+            ))}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function QuestionCard({ index, question, responses, ballot, onChange }) {
+  if (ballot?.phase === 'vote') return <VoteCard index={index} question={question} ballot={ballot} onChange={onChange} />;
+  if (ballot?.phase === 'result') return <ResultCard index={index} question={question} ballot={ballot} />;
+  return <AnswerCard index={index} question={question} responses={responses} onChange={onChange} />;
+}
+
+function AnswerCard({ index, question, responses, onChange }) {
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await fetch('/api/responses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question_id: question.id, answer: draft }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setDraft('');
+      setSent(true);
+      setTimeout(() => setSent(false), 2500);
+      await onChange();
+    } catch (err) {
+      setError(err.message || 'Svaret ble ikke sendt. Prøv igjen.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id) {
+    if (!confirm('Vil du fjerne dette svaret?')) return;
+    await fetch(`/api/responses?id=${id}`, { method: 'DELETE' });
+    await onChange();
+  }
+
+  return (
+    <section className="question" id={`q-${question.id}`}>
+      <p className="q-index">Spørsmål {index}</p>
+      <h2>{question.text}</h2>
+      {question.help_text && <p className="muted">{question.help_text}</p>}
+
+      <form onSubmit={submit}>
+        <label className="sr-only" htmlFor={`a-${question.id}`}>
+          Svar på spørsmål {index}
+        </label>
+        <textarea
+          id={`a-${question.id}`}
+          rows={4}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Skriv gruppens svar her. Dere kan sende inn flere svar på samme spørsmål."
+          maxLength={4000}
+        />
+        {error && <p className="error">{error}</p>}
+        <div className="q-actions">
+          <button className="btn btn-primary" disabled={busy || !draft.trim()}>
+            {busy ? 'Sender ...' : 'Send inn'}
+          </button>
+          {sent && <span className="ok">Sendt til verten</span>}
+        </div>
+      </form>
+
+      {responses.length > 0 && (
+        <div className="my-answers">
+          <p className="q-index">Gruppens svar ({responses.length})</p>
+          <ul>
+            {responses.map((r) => (
+              <li key={r.id}>
+                <span className="answer-text">{r.answer}</span>
+                <span className="answer-meta">
+                  {r.author ? `${r.author}, ` : ''}
+                  {time(r.created_at)}
+                  <button className="link-btn" onClick={() => remove(r.id)}>
+                    Fjern
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Prioritering: deltakeren velger de viktigste tiltakene
+function VoteCard({ index, question, ballot, onChange }) {
+  const [mine, setMine] = useState(ballot.myVotes);
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState('');
+  const busy = useRef(false);
+  const serverKey = ballot.myVotes.join(',');
+  const [confirmed, setConfirmed] = useState(ballot.confirmed);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    if (!confirmBusy) setConfirmed(ballot.confirmed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ballot.confirmed]);
+
+  async function setDone(value) {
+    setError('');
+    if (value && mine.length < ballot.limit) {
+      const ok = confirm(
+        `Du har valgt ${mine.length} av ${ballot.limit} tiltak. Vil du bekrefte likevel?`
+      );
+      if (!ok) return;
+    }
+    setConfirmBusy(true);
+    try {
+      const r = await fetch('/api/votes/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question_id: question.id, confirmed: value }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setConfirmed(d.confirmed);
+      if (value) setTimeout(() => document.getElementById(`q-${question.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    } catch (err) {
+      setError(err.message || 'Noe gikk galt. Prøv igjen.');
+    } finally {
+      setConfirmBusy(false);
+      onChange();
+    }
+  }
+
+  // Oppdater fra serveren når ingen klikk er underveis
+  useEffect(() => {
+    if (!busy.current) setMine(ballot.myVotes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverKey]);
+
+  const full = mine.length >= ballot.limit;
+
+  async function toggle(id) {
+    setError('');
+    if (confirmed) return;
+    const selected = mine.includes(id);
+    if (!selected && full) {
+      setError(`Du har valgt ${ballot.limit}. Trykk på et valgt tiltak for å fjerne det.`);
+      return;
+    }
+    busy.current = true;
+    setBusyId(id);
+    setMine((m) => (selected ? m.filter((x) => x !== id) : [...m, id]));
+    try {
+      const r = await fetch('/api/votes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ response_id: id }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setMine(d.myVotes);
+    } catch (err) {
+      setError(err.message || 'Valget ble ikke lagret. Prøv igjen.');
+    } finally {
+      busy.current = false;
+      setBusyId(null);
+      onChange();
+    }
+  }
+
+  return (
+    <section className={`question voting${confirmed ? ' is-confirmed' : ''}`} id={`q-${question.id}`}>
+      <div className="vote-head">
+        <p className="q-index">Spørsmål {index}: prioritering</p>
+        <span className={`vote-counter${full ? ' done' : ''}`}>
+          {mine.length} av {ballot.limit} valgt
+        </span>
+      </div>
+      <h2>{question.text}</h2>
+      {confirmed ? (
+        <div className="confirmed-box" role="status">
+          <p className="confirmed-title">Takk, valgene dine er sendt</p>
+          <p>Resultatet vises når verten avslutter prioriteringen.</p>
+          <button className="link-btn" onClick={() => setDone(false)} disabled={confirmBusy}>
+            Endre valgene
+          </button>
+        </div>
+      ) : (
+        <p className="muted">
+          Trykk på de {ballot.limit} tiltakene du mener er viktigst. Trykk deretter «Bekreft valgene» nederst.
+        </p>
+      )}
+      {error && <p className="error">{error}</p>}
+      <ul className="options">
+        {ballot.options.map((o) => {
+          const selected = mine.includes(o.id);
+          return (
+            <li key={o.id}>
+              <button
+                className={`option${selected ? ' selected' : ''}`}
+                aria-pressed={selected}
+                disabled={busyId !== null || confirmed}
+                onClick={() => toggle(o.id)}
+              >
+                <span className="option-check" aria-hidden>
+                  {selected ? '\u2713' : ''}
+                </span>
+                <span className="option-body">
+                  <span className="answer-text">{o.answer}</span>
+                  <span className="answer-meta">{o.group_name}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {!confirmed && (
+        <div className="confirm-bar">
+          <button
+            className="btn btn-primary btn-wide"
+            disabled={mine.length === 0 || confirmBusy || busyId !== null}
+            onClick={() => setDone(true)}
+          >
+            {confirmBusy ? 'Sender ...' : `Bekreft valgene (${mine.length} av ${ballot.limit})`}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Resultat: tiltakene rangert etter antall stemmer
+function ResultCard({ index, question, ballot }) {
+  const max = Math.max(1, ...ballot.options.map((o) => o.votes));
+  return (
+    <section className="question" id={`q-${question.id}`}>
+      <p className="q-index">Spørsmål {index}: resultat</p>
+      <h2>{question.text}</h2>
+      <p className="muted">
+        {ballot.voters} {ballot.voters === 1 ? 'person' : 'personer'} prioriterte tiltakene.
+      </p>
+      <ol className="ranking">
+        {ballot.options.map((o, i) => (
+          <li key={o.id} className={ballot.myVotes.includes(o.id) ? 'mine' : ''}>
+            <span className="rank">{i + 1}</span>
+            <span className="rank-body">
+              <span className="answer-text">{o.answer}</span>
+              <span className="bar">
+                <span className="bar-fill" style={{ width: `${(o.votes / max) * 100}%` }} />
+              </span>
+              <span className="answer-meta">
+                {o.votes} {o.votes === 1 ? 'stemme' : 'stemmer'}, {o.group_name}
+                {ballot.myVotes.includes(o.id) ? '. Du stemte på dette.' : ''}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

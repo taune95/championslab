@@ -1,0 +1,131 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { WORKSHOP } from '@/lib/config';
+
+// Storskjerm for prioritering. Uten ?q= følger siden automatisk det spørsmålet
+// verten sist startet eller avsluttet prioritering på.
+export default function PriorityScreen() {
+  const [data, setData] = useState(null);
+  const [fixedId, setFixedId] = useState(null);
+  const [showLive, setShowLive] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/host/data', { cache: 'no-store' });
+      if (r.status === 401) {
+        window.location.replace('/');
+        return;
+      }
+      const d = await r.json();
+      if (r.ok) setData(d);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    const q = Number(new URLSearchParams(window.location.search).get('q'));
+    if (q) setFixedId(q);
+    load();
+    const t = setInterval(load, 2000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const view = useMemo(() => {
+    if (!data) return null;
+    const all = data.categories.flatMap((c) => c.questions.map((q) => ({ ...q, category: c })));
+    let q = fixedId ? all.find((x) => x.id === fixedId) : null;
+    if (!q) {
+      const active = all
+        .filter((x) => x.phase === 'vote' || x.phase === 'result')
+        .sort((a, b) => {
+          if (a.phase !== b.phase) return a.phase === 'vote' ? -1 : 1;
+          return String(b.phase_changed_at || '').localeCompare(String(a.phase_changed_at || ''));
+        });
+      q = active[0];
+    }
+    if (!q) return { empty: true };
+
+    const rs = data.responses.filter((r) => r.question_id === q.id);
+    const votes = (data.votes || []).filter((v) => v.question_id === q.id);
+    const count = {};
+    for (const v of votes) count[v.response_id] = (count[v.response_id] || 0) + 1;
+    const voters = new Set(votes.map((v) => v.voter_id)).size;
+    const confirmed = (data.confirmations || []).filter((c) => c.question_id === q.id).length;
+    const order = (g) => WORKSHOP.groups.indexOf(g) + 1 || 999;
+    const showCounts = q.phase === 'result' || showLive;
+    const items = rs
+      .map((r) => ({ ...r, votes: count[r.id] || 0 }))
+      .sort((a, b) =>
+        q.phase === 'result'
+          ? b.votes - a.votes
+          : order(a.group_name) - order(b.group_name) || a.created_at.localeCompare(b.created_at)
+      );
+    const max = Math.max(1, ...items.map((x) => x.votes));
+    return { q, items, voters, confirmed, max, showCounts };
+  }, [data, fixedId, showLive]);
+
+  return (
+    <main className="pscreen">
+      <header className="pscreen-top">
+        <img src="/bdo-logo.svg" alt="BDO" className="logo" />
+        <label className="check pscreen-toggle">
+          <input type="checkbox" checked={showLive} onChange={(e) => setShowLive(e.target.checked)} />
+          Vis stemmetall underveis
+        </label>
+      </header>
+
+      {!view && <p className="pscreen-empty">Henter ...</p>}
+      {view?.empty && (
+        <div className="pscreen-empty">
+          <h1>Ingen prioritering er startet ennå</h1>
+          <p className="lead">Trykk «Start prioritering» på et spørsmål i vertspanelet. Denne skjermen følger etter automatisk.</p>
+        </div>
+      )}
+
+      {view?.q && (
+        <section className="pscreen-body">
+          <p className="pscreen-cat">{view.q.category.title}</p>
+          <h1>{view.q.text}</h1>
+          <p className="pscreen-status">
+            {view.q.phase === 'vote' && (
+              <>
+                <span className="dot" aria-hidden /> Velg dine {Math.min(WORKSHOP.votesPerPerson || 3, view.items.length)}{' '}
+                viktigste tiltak på mobilen og trykk «Bekreft valgene». {view.confirmed}{' '}
+                {view.confirmed === 1 ? 'person' : 'personer'} har bekreftet.
+              </>
+            )}
+            {view.q.phase === 'result' && (
+              <>
+                Resultat. {view.voters} {view.voters === 1 ? 'person' : 'personer'} stemte.
+              </>
+            )}
+            {view.q.phase === 'answer' && <>Gruppene sender inn forslag. {view.items.length} forslag så langt.</>}
+          </p>
+
+          <ol
+            className={`pscreen-list${view.q.phase === 'result' ? ' result' : ''}${view.items.length > 6 ? ' two-col' : ''}`}
+            style={view.items.length > 6 ? { gridTemplateRows: `repeat(${Math.ceil(view.items.length / 2)}, auto)` } : undefined}
+          >
+            {view.items.map((it, i) => (
+              <li key={it.id} className={view.q.phase === 'result' && i < 3 && it.votes > 0 ? 'top' : ''}>
+                <span className="rank">{i + 1}</span>
+                <span className="rank-body">
+                  <span className="pscreen-text">{it.answer}</span>
+                  {view.showCounts && (
+                    <span className="bar">
+                      <span className="bar-fill" style={{ width: `${(it.votes / view.max) * 100}%` }} />
+                    </span>
+                  )}
+                  <span className="answer-meta">
+                    {it.group_name}
+                    {view.showCounts ? `, ${it.votes} ${it.votes === 1 ? 'stemme' : 'stemmer'}` : ''}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </main>
+  );
+}

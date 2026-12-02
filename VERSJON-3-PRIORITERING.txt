@@ -1,0 +1,2 @@
+Dette er versjon 3 av workshop-appen, med prioritering av tiltak.
+Ser du denne filen i GitHub etter opplasting, er riktig versjon lastet opp.
