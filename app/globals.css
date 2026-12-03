@@ -359,3 +359,22 @@ select:focus { border-color: var(--charcoal); outline: none; }
 .now-banner { margin: 0 0 1.25rem; }
 .q-wrap { margin-top: 1rem; }
 .q-wrap .context { margin-bottom: 0.5rem; }
+
+/* Storskjerm: teksten tilpasser seg skjermen */
+.pscreen-fit { font-size: calc(clamp(15px, 1.25vw, 24px) * var(--fit, 1)); }
+.pscreen-fit .pscreen-cat { font-size: 1em; }
+.pscreen-fit h1 { font-size: 2.3em; max-width: 34ch; }
+.pscreen-fit .pscreen-status { font-size: 1.1em; margin: 0.4em 0 1em; }
+.pscreen-fit .pscreen-list li { padding: 0.55em 0; gap: 0.9em; }
+.pscreen-fit .pscreen-list .rank { font-size: 1.45em; min-width: 1.6em; }
+.pscreen-fit .pscreen-text { font-size: 1.2em; line-height: 1.3; overflow-wrap: anywhere; }
+.pscreen-fit .pscreen-list .answer-meta { font-size: 0.8em; }
+.pscreen-fit .pscreen-list .bar { height: 0.55em; }
+.pscreen-fit .plan-table { font-size: 0.95em; }
+.pscreen-fit .summary h1 { font-size: 2em; }
+.pscreen-fit .summary-section { padding: 0.8em 1.1em; margin-top: 0.7em; }
+.pscreen-fit .summary-section h2 { font-size: 1.1em; }
+.pscreen-fit .summary-list { gap: 0.3em; }
+.pscreen-fit .answer-meta { font-size: 0.8em; }
+.pscreen { padding-bottom: 1rem; }
+.pscreen-list li { transition: background 0.3s; }

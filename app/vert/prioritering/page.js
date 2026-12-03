@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { WORKSHOP } from '@/lib/config';
 import { SummaryView, PlanTable } from '@/components/Flow';
 import { sourceId, visible, summary, planRows, buildSteps } from '@/lib/flow';
@@ -10,7 +10,8 @@ import { sourceId, visible, summary, planRows, buildSteps } from '@/lib/flow';
 export default function PriorityScreen() {
   const [data, setData] = useState(null);
   const [fixedId, setFixedId] = useState(null);
-  const [showLive, setShowLive] = useState(false);
+  const [showLive, setShowLive] = useState(true);
+  const fitRef = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -64,17 +65,43 @@ export default function PriorityScreen() {
     const voters = new Set(votes.map((v) => v.voter_id)).size;
     const confirmed = (data.confirmations || []).filter((c) => c.question_id === q.id).length;
     const order = (g) => WORKSHOP.groups.indexOf(g) + 1 || 999;
-    const showCounts = q.phase === 'result' || showLive;
+    const showCounts = q.phase === 'result' || (q.phase === 'vote' && showLive);
+    // Flest stemmer øverst når stemmetallene vises. Ellers fast rekkefølge etter gruppe.
     const items = rs
       .map((r) => ({ ...r, votes: count[r.id] || 0 }))
       .sort((a, b) =>
-        q.phase === 'result'
-          ? b.votes - a.votes
+        showCounts
+          ? b.votes - a.votes || order(a.group_name) - order(b.group_name)
           : order(a.group_name) - order(b.group_name) || a.created_at.localeCompare(b.created_at)
       );
     const max = Math.max(1, ...items.map((x) => x.votes));
     return { q, number, items, voters, confirmed, max, showCounts };
   }, [data, fixedId, showLive]);
+
+  // Krymper teksten til alt får plass på skjermen uten å bla
+  const fit = useCallback(() => {
+    const el = fitRef.current;
+    if (!el) return;
+    let f = 1;
+    el.style.setProperty('--fit', '1');
+    const avail = window.innerHeight - el.getBoundingClientRect().top - 24;
+    for (let i = 0; i < 8; i++) {
+      const h = el.scrollHeight;
+      if (h <= avail) break;
+      f = Math.max(0.45, f * (avail / h) * 0.97);
+      el.style.setProperty('--fit', String(f));
+      if (f === 0.45) break;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    fit();
+  }, [view, fit]);
+
+  useEffect(() => {
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [fit]);
 
   return (
     <main className="pscreen">
@@ -82,10 +109,11 @@ export default function PriorityScreen() {
         <img src="/bdo-logo.svg" alt="BDO" className="logo" />
         <label className="check pscreen-toggle">
           <input type="checkbox" checked={showLive} onChange={(e) => setShowLive(e.target.checked)} />
-          Vis stemmetall underveis
+          Vis stemmer underveis
         </label>
       </header>
 
+      <div ref={fitRef} className="pscreen-fit">
       {!view && <p className="pscreen-empty">Henter ...</p>}
       {view?.empty && (
         <div className="pscreen-empty">
@@ -119,7 +147,7 @@ export default function PriorityScreen() {
             {view.q.phase === 'vote' && (
               <>
                 <span className="dot" aria-hidden /> Velg dine {Math.min(view.q.votes_per_person || WORKSHOP.votesPerPerson || 3, view.items.length)}{' '}
-                viktigste tiltak på mobilen og trykk «Bekreft valgene». {view.confirmed}{' '}
+                viktigste på mobilen og trykk «Bekreft valgene». {view.confirmed}{' '}
                 {view.confirmed === 1 ? 'person' : 'personer'} har bekreftet.
               </>
             )}
@@ -156,6 +184,7 @@ export default function PriorityScreen() {
           </ol>
         </section>
       )}
+      </div>
     </main>
   );
 }
