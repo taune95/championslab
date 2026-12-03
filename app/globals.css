@@ -355,3 +355,7 @@ select:focus { border-color: var(--charcoal); outline: none; }
 .chip-x { color: var(--slate); border-left: 1px solid var(--pale); }
 .pscreen-summary .summary-section { background: rgba(255, 255, 255, 0.85); }
 .pscreen .plan-table { font-size: clamp(1rem, 1.3vw, 1.25rem); }
+
+.now-banner { margin: 0 0 1.25rem; }
+.q-wrap { margin-top: 1rem; }
+.q-wrap .context { margin-bottom: 0.5rem; }

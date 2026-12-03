@@ -10,6 +10,7 @@ const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit
 export default function WorkshopPage() {
   const [data, setData] = useState(null);
   const [activeId, setActiveId] = useState(null);
+  const [browse, setBrowse] = useState(false); // deltakeren ser på alle spørsmål selv om verten styrer
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -42,6 +43,13 @@ export default function WorkshopPage() {
 
   const active = data?.categories.find((c) => c.id === activeId);
 
+  // Når verten bytter steg, sendes alle tilbake til det aktive steget
+  const flowKey = data?.flow ? `${data.flow.view}-${data.flow.question?.id || data.flow.category?.id || ''}` : '';
+  useEffect(() => {
+    setBrowse(false);
+  }, [flowKey]);
+  const following = Boolean(data?.flow) && !browse;
+
   // Spørsmål der prioriteringen er åpen akkurat nå
   const voting = useMemo(() => {
     const list = [];
@@ -69,13 +77,51 @@ export default function WorkshopPage() {
         {error && <p className="notice">{error}</p>}
         {!data && !error && <p className="muted">Henter innhold ...</p>}
 
-        {data?.flow && <FlowView data={data} byQuestion={byQuestion} onChange={load} />}
+        {following && (
+          <>
+            <button
+              className="back"
+              onClick={() => {
+                setBrowse(true);
+                setActiveId(null);
+                window.scrollTo(0, 0);
+              }}
+            >
+              Se alle spørsmål
+            </button>
+            <FlowView data={data} byQuestion={byQuestion} onChange={load} />
+          </>
+        )}
 
-        {data && !data.flow && !active && (
+        {data && !following && data.flow && (
+          <div className="vote-banner now-banner">
+            <div>
+              <p className="vote-banner-label">Verten viser nå</p>
+              <p className="vote-banner-text">
+                {data.flow.view === 'question'
+                  ? `Spørsmål ${data.flow.number}: ${data.flow.question?.text || ''}`
+                  : data.flow.view === 'summary'
+                    ? `Oppsummering av ${data.flow.category?.title || ''}`
+                    : 'Resultat av workshopen'}
+              </p>
+            </div>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                setBrowse(false);
+                window.scrollTo(0, 0);
+              }}
+            >
+              Gå dit
+            </button>
+          </div>
+        )}
+
+        {data && !following && !active && (
           <>
             <h1>{WORKSHOP.title}</h1>
             <p className="lead">{WORKSHOP.subtitle}</p>
-            {voting.map(({ cat, q }) => {
+            {!data.flow && voting.map(({ cat, q }) => {
               const done = data.ballots?.[q.id]?.confirmed;
               return (
                 <div key={q.id} className={`vote-banner${done ? ' done' : ''}`}>
@@ -122,7 +168,7 @@ export default function WorkshopPage() {
           </>
         )}
 
-        {data && !data.flow && active && (
+        {data && !following && active && (
           <>
             <button className="back" onClick={() => setActiveId(null)}>
               Til oversikten
@@ -133,14 +179,17 @@ export default function WorkshopPage() {
               <p className="notice">Verten har stengt denne kategorien. Svarene dere har sendt, er lagret.</p>
             )}
             {active.questions.map((q, i) => (
-              <QuestionCard
-                key={q.id}
-                index={i + 1}
-                question={q}
-                responses={byQuestion[q.id] || []}
-                ballot={data.ballots?.[q.id]}
-                onChange={load}
-              />
+              <div key={q.id} className="q-wrap">
+                <ContextBlocks blocks={data.contexts?.[q.id]} />
+                <QuestionCard
+                  index={data.numbers?.[q.id] || i + 1}
+                  question={q}
+                  responses={byQuestion[q.id] || []}
+                  ballot={data.ballots?.[q.id]}
+                  linkOptions={data.links?.[q.id] || []}
+                  onChange={load}
+                />
+              </div>
             ))}
           </>
         )}

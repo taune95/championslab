@@ -80,6 +80,17 @@ export async function GET(req) {
       if (st.view === 'final') flow.summary = summary(all, null);
     }
 
+    // For fri navigering: koblingsvalg, kontekst og nummer for alle åpne spørsmål
+    const links = {};
+    const contexts = {};
+    const numbers = {};
+    for (const st2 of buildSteps(cats, qs).steps) if (st2.question_id) numbers[st2.question_id] = st2.number;
+    for (const qu of qs) {
+      if (!openCats.has(qu.category_id)) continue;
+      if (qu.link_question_id) links[qu.id] = linkOptions(qu, qs, responses, votes);
+      if (qu.context_question_ids?.length) contexts[qu.id] = contextBlocks(qu, all);
+    }
+
     const categories = cats.map((cat) => {
       const list = qs.filter((x) => x.category_id === cat.id);
       return { ...cat, questionCount: list.length, questions: cat.is_open ? list : [] };
@@ -94,7 +105,7 @@ export async function GET(req) {
         created_at: x.created_at,
         link: x.link_response_id ? responses.find((y) => y.id === x.link_response_id)?.answer || null : null,
       }));
-    const res = json({ group: s.g, name: s.n, categories, responses: mine, ballots, flow });
+    const res = json({ group: s.g, name: s.n, categories, responses: mine, ballots, flow, links, contexts, numbers });
     return attachVoter(res, s, voter);
   } catch (e) {
     return fail(e);
