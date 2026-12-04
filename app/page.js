@@ -6,8 +6,11 @@ import { WORKSHOP } from '@/lib/config';
 export default function LoginPage() {
   const [code, setCode] = useState('');
   const [step, setStep] = useState('code');
-  const [group, setGroup] = useState('');
+  const people = WORKSHOP.participants || [];
+  const singleGroup = WORKSHOP.groups.length === 1;
+  const [group, setGroup] = useState(singleGroup ? WORKSHOP.groups[0] : '');
   const [name, setName] = useState('');
+  const [otherName, setOtherName] = useState(people.length === 0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -95,8 +98,55 @@ export default function LoginPage() {
               login({ code, group, name });
             }}
           >
-            <p className="lead">Hvilken gruppe sitter du i?</p>
-            <div className="group-picker" role="radiogroup" aria-label="Velg gruppe">
+            {people.length > 0 && (
+              <>
+                <p className="lead group-q">Hvem er du?</p>
+                <div className="group-picker" role="radiogroup" aria-label="Velg navnet ditt">
+                  {people.map((p) => (
+                    <button
+                      type="button"
+                      key={p}
+                      role="radio"
+                      aria-checked={!otherName && name === p}
+                      className={`group-option${!otherName && name === p ? ' selected' : ''}`}
+                      onClick={() => {
+                        setOtherName(false);
+                        setName(p);
+                      }}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+                {!otherName && (
+                  <button
+                    type="button"
+                    className="link-btn other-name"
+                    onClick={() => {
+                      setOtherName(true);
+                      setName('');
+                    }}
+                  >
+                    Står ikke navnet ditt her?
+                  </button>
+                )}
+              </>
+            )}
+            {otherName && (
+              <>
+                <label htmlFor="name">{WORKSHOP.requireName ? 'Hva heter du?' : 'Navnet ditt (valgfritt)'}</label>
+                <input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={60}
+                  autoComplete="given-name"
+                  autoFocus={people.length > 0}
+                />
+              </>
+            )}
+            {!singleGroup && <p className="lead group-q">Hvilken gruppe sitter du i?</p>}
+            {!singleGroup && <div className="group-picker" role="radiogroup" aria-label="Velg gruppe">
               {WORKSHOP.groups.map((g) => (
                 <button
                   type="button"
@@ -109,11 +159,9 @@ export default function LoginPage() {
                   {g}
                 </button>
               ))}
-            </div>
-            <label htmlFor="name">Navnet ditt (valgfritt)</label>
-            <input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+            </div>}
             {error && <p className="error">{error}</p>}
-            <button className="btn btn-primary btn-wide" disabled={busy || !group}>
+            <button className="btn btn-primary btn-wide" disabled={busy || !group || (WORKSHOP.requireName && !name.trim())}>
               {busy ? 'Logger inn ...' : 'Gå til workshopen'}
             </button>
           </form>

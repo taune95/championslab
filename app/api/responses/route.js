@@ -1,4 +1,5 @@
 import { getSession } from '@/lib/session';
+import { ownerFor, ownersOf } from '@/lib/pairs';
 import { db } from '@/lib/supabase';
 import { json, fail } from '@/lib/http';
 
@@ -20,7 +21,7 @@ export async function POST(req) {
     const sb = db();
     const { data: q, error: qErr } = await sb
       .from('questions')
-      .select('id, phase, kind, categories(is_open)')
+      .select('id, phase, kind, work_mode, categories(is_open)')
       .eq('id', questionId)
       .single();
     if (qErr || !q) return fail('Fant ikke spørsmålet', 404);
@@ -30,7 +31,7 @@ export async function POST(req) {
 
     const { data, error } = await sb
       .from('responses')
-      .insert({ question_id: questionId, group_name: s.g, author: s.n || null, answer, link_response_id: linkId })
+      .insert({ question_id: questionId, group_name: ownerFor(q, s), author: s.n || null, answer, link_response_id: linkId })
       .select()
       .single();
     if (error) return fail(error);
@@ -55,7 +56,7 @@ export async function DELETE(req) {
       }
     }
     let query = sb.from('responses').delete().eq('id', id);
-    if (s.r !== 'h') query = query.eq('group_name', s.g);
+    if (s.r !== 'h') query = query.in('group_name', ownersOf(s));
     const { error } = await query;
     if (error) return fail(error);
     return json({ ok: true });

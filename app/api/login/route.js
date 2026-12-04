@@ -23,6 +23,9 @@ export async function POST(req) {
 
   if (code && code.toUpperCase() === participantCode.toUpperCase()) {
     if (!group) return NextResponse.json({ step: 'group' });
+    if (WORKSHOP.requireName && !name) {
+      return NextResponse.json({ error: 'Skriv navnet ditt.' }, { status: 400 });
+    }
     if (!WORKSHOP.groups.includes(group)) {
       return NextResponse.json({ error: 'Velg en gruppe fra listen.' }, { status: 400 });
     }

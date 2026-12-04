@@ -2,6 +2,7 @@ import { getSession, newVoterId, attachVoter } from '@/lib/session';
 import { db } from '@/lib/supabase';
 import { json, fail } from '@/lib/http';
 import { WORKSHOP } from '@/lib/config';
+import { voterKey } from '@/lib/pairs';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,7 +10,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(req) {
   const s = getSession(req);
   if (!s || s.r !== 'p') return fail('Ikke innlogget', 401);
-  const voter = s.v || newVoterId();
+  const personId = s.v || newVoterId();
+  let voter = personId;
   const body = await req.json().catch(() => ({}));
   const responseId = Number(body.response_id);
   const askedQuestion = body.question_id ? Number(body.question_id) : null;
@@ -26,12 +28,13 @@ export async function POST(req) {
     const voteQuestionId = askedQuestion || r.question_id;
     const { data: vq } = await sb
       .from('questions')
-      .select('id, phase, source_question_id, votes_per_person')
+      .select('id, phase, source_question_id, votes_per_person, work_mode')
       .eq('id', voteQuestionId)
       .single();
     if (!vq) return fail('Fant ikke spørsmålet', 404);
     if ((vq.source_question_id || vq.id) !== r.question_id) return fail('Tiltaket hører ikke til denne avstemmingen', 400);
     if (vq.phase !== 'vote') return fail('Prioriteringen er avsluttet.', 403);
+    voter = voterKey(vq, s, personId);
     r.question_id = vq.id; // stemmen registreres på avstemmingsspørsmålet
 
     const { data: conf } = await sb
@@ -74,7 +77,7 @@ export async function POST(req) {
       .eq('question_id', r.question_id)
       .eq('voter_id', voter);
     const res = json({ myVotes: (now || []).map((v) => v.response_id) });
-    return attachVoter(res, s, voter);
+    return attachVoter(res, s, personId);
   } catch (e) {
     return fail(e);
   }

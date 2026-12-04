@@ -378,3 +378,13 @@ select:focus { border-color: var(--charcoal); outline: none; }
 .pscreen-fit .answer-meta { font-size: 0.8em; }
 .pscreen { padding-bottom: 1rem; }
 .pscreen-list li { transition: background 0.3s; }
+
+.group-q { margin: 0.75rem 0 0; font-size: 1rem; font-weight: 700; }
+.other-name { align-self: flex-start; padding: 0; font-size: 0.9rem; }
+
+/* Alene eller i par */
+.mode-note { font-size: 0.9rem; background: var(--bg); padding: 0.5rem 0.75rem; border-left: 4px solid var(--slate); margin: 0.5rem 0; }
+.mode-note.pair { border-left-color: var(--red); }
+.mode-toggle { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 0.5rem; }
+.mode-btn { font: inherit; font-size: 0.85rem; font-weight: 700; padding: 0.3rem 0.7rem; border: 2px solid var(--pale); background: var(--white); color: var(--charcoal); border-radius: 4px; cursor: pointer; }
+.mode-btn.on { background: var(--charcoal); border-color: var(--charcoal); color: var(--white); }

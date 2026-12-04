@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Header, { logout } from '@/components/Header';
 import { WORKSHOP } from '@/lib/config';
 import { ContextBlocks, SummaryView } from '@/components/Flow';
+import { createContext, useContext } from 'react';
+
+const Me = createContext({ name: null, pair: null, pairMembers: [] });
 
 const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 
@@ -73,6 +76,7 @@ export default function WorkshopPage() {
         </button>
       </Header>
 
+      <Me.Provider value={{ name: data?.name || null, pair: data?.pair || null, pairMembers: data?.pairMembers || [] }}>
       <main className="content">
         {error && <p className="notice">{error}</p>}
         {!data && !error && <p className="muted">Henter innhold ...</p>}
@@ -194,6 +198,7 @@ export default function WorkshopPage() {
           </>
         )}
       </main>
+      </Me.Provider>
     </div>
   );
 }
@@ -382,7 +387,29 @@ function PlanCard({ question, rows, name, onChange }) {
   );
 }
 
+// Viser om spørsmålet løses alene eller i par
+function ModeNote({ question }) {
+  const me = useContext(Me);
+  if (question.work_mode === 'pair' && me.pair) {
+    const others = me.pairMembers.filter((m) => m !== me.name);
+    return (
+      <p className="mode-note pair">
+        <strong>I par:</strong> {me.pair} sammen med {others.join(' og ')}. Dere ser og sender inn svar sammen.
+      </p>
+    );
+  }
+  return (
+    <p className="mode-note">
+      <strong>Alene:</strong> Svar for deg selv.
+    </p>
+  );
+}
+
 function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) {
+  const me = useContext(Me);
+  const asPair = question.work_mode === 'pair' && me.pair;
+  const owner = asPair ? me.pair : me.name;
+  if (owner) responses = responses.filter((r) => !r.group_name || r.group_name === owner || r.author === me.name);
   const [draft, setDraft] = useState('');
   const [linkId, setLinkId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -424,6 +451,7 @@ function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) 
       <p className="q-index">Spørsmål {index}</p>
       <h2>{question.text}</h2>
       {question.help_text && <p className="muted">{question.help_text}</p>}
+      <ModeNote question={question} />
 
       <form onSubmit={submit}>
         {linkOptions.length > 0 && (
@@ -447,7 +475,7 @@ function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) 
           rows={4}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Skriv gruppens svar her. Dere kan sende inn flere svar på samme spørsmål."
+          placeholder={asPair ? 'Skriv parets svar her. Dere kan sende inn flere svar.' : 'Skriv svaret ditt her. Du kan sende inn flere svar.'}
           maxLength={4000}
         />
         {error && <p className="error">{error}</p>}
@@ -461,7 +489,9 @@ function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) 
 
       {responses.length > 0 && (
         <div className="my-answers">
-          <p className="q-index">Gruppens svar ({responses.length})</p>
+          <p className="q-index">
+            {asPair ? `${me.pair} sine svar` : 'Dine svar'} ({responses.length})
+          </p>
           <ul>
             {responses.map((r) => (
               <li key={r.id}>
@@ -571,6 +601,7 @@ function VoteCard({ index, question, ballot, onChange }) {
         </span>
       </div>
       <h2>{question.text}</h2>
+      <ModeNote question={question} />
       {confirmed ? (
         <div className="confirmed-box" role="status">
           <p className="confirmed-title">Takk, valgene dine er sendt</p>
@@ -581,7 +612,7 @@ function VoteCard({ index, question, ballot, onChange }) {
         </div>
       ) : (
         <p className="muted">
-          Trykk på de {ballot.limit} tiltakene du mener er viktigst. Trykk deretter «Bekreft valgene» nederst.
+          Trykk på de {ballot.limit} {ballot.limit === 1 ? 'forslaget' : 'forslagene'} du mener er viktigst. Trykk deretter «Bekreft valgene» nederst.
         </p>
       )}
       {error && <p className="error">{error}</p>}

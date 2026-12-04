@@ -21,6 +21,11 @@ export async function POST(req) {
       const { error: e2 } = await sb.from('vote_confirmations').delete().eq('question_id', id);
       if (e2) return fail(e2);
     }
+    if (body.work_mode) {
+      if (!['individual', 'pair'].includes(body.work_mode)) return fail('Ukjent arbeidsform', 400);
+      const { error } = await sb.from('questions').update({ work_mode: body.work_mode }).eq('id', id);
+      if (error) return fail(error);
+    }
     if (body.phase) {
       if (!PHASES.includes(body.phase)) return fail('Ukjent fase', 400);
       const { data: q, error } = await sb

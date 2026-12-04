@@ -5,6 +5,7 @@ import Header, { logout } from '@/components/Header';
 import { WORKSHOP } from '@/lib/config';
 import { SummaryView } from '@/components/Flow';
 import { buildSteps, stepKey, summary, visible, voteCounts, linkOptions, planRows } from '@/lib/flow';
+import { expectedOwners, ownerLabel } from '@/lib/pairs';
 
 const clock = (d) => d.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
@@ -84,7 +85,11 @@ export default function HostPage() {
   const activeIndex = flow.steps.findIndex((s) => s.key === activeKey);
   const numberOf = (qid) => flow.steps.find((s) => s.question_id === qid)?.number;
 
-  const activeGroups = new Set((data?.responses || []).map((r) => r.group_name)).size;
+  const single = WORKSHOP.groups.length === 1;
+  const activeGroups = single
+    ? new Set((data?.responses || []).map((r) => r.author).filter(Boolean)).size
+    : new Set((data?.responses || []).map((r) => r.group_name)).size;
+  const groupTotal = single ? (WORKSHOP.participants || []).length || '?' : WORKSHOP.groups.length;
   const countFor = (cat) =>
     cat.questions.reduce((sum, q) => sum + (data?.responses || []).filter((r) => r.question_id === q.id && !r.merged_into).length, 0);
 
@@ -183,9 +188,9 @@ export default function HostPage() {
               </div>
               <div>
                 <strong>
-                  {activeGroups}/{WORKSHOP.groups.length}
+                  {activeGroups}/{groupTotal}
                 </strong>
-                <span>grupper har svart</span>
+                <span>{single ? 'personer har svart' : 'grupper har svart'}</span>
               </div>
             </div>
 
@@ -353,11 +358,16 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
   const counts = voteCounts(data.votes || [], q.id);
   const voters = new Set((data.votes || []).filter((v) => v.question_id === q.id).map((v) => v.voter_id)).size;
   const confirmedCount = (data.confirmations || []).filter((c) => c.question_id === q.id).length;
-  const waiting = kind === 'text' ? WORKSHOP.groups.filter((g) => !items.some((r) => r.group_name === g)) : [];
+  const expected = expectedOwners(q);
+  const waiting = kind !== 'text' ? [] : expected.filter((o) => !items.some((r) => r.group_name === o || r.author === o));
   const links = srcQ ? linkOptions(srcQ, data.questions, data.responses, data.votes || []) : [];
 
   async function setPhase(p) {
     await post('/api/host/question', { id: q.id, phase: p });
+    reload();
+  }
+  async function setMode(m) {
+    await post('/api/host/question', { id: q.id, work_mode: m });
     reload();
   }
   async function resetVotes() {
@@ -386,6 +396,17 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
       </div>
       <h2>{q.text}</h2>
       {kind === 'vote' && srcQ && <p className="muted">Forslagene hentes fra: {srcQ.text}</p>}
+      {kind !== 'plan' && Object.keys(WORKSHOP.pairs || {}).length > 0 && (
+        <div className="mode-toggle" role="radiogroup" aria-label="Arbeidsform">
+          <span className="answer-meta">Arbeidsform:</span>
+          <button className={`mode-btn${q.work_mode !== 'pair' ? ' on' : ''}`} role="radio" aria-checked={q.work_mode !== 'pair'} onClick={() => setMode('individual')}>
+            Alene
+          </button>
+          <button className={`mode-btn${q.work_mode === 'pair' ? ' on' : ''}`} role="radio" aria-checked={q.work_mode === 'pair'} onClick={() => setMode('pair')}>
+            I par
+          </button>
+        </div>
+      )}
 
       <div className="phase-actions">
         {active ? <span className="active-tag">Vises for deltakerne nå</span> : <button className="btn btn-secondary" onClick={onActivate}>Vis for deltakerne</button>}
@@ -430,6 +451,7 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
           links={links}
           canConfirm={feedsPlan}
           grouped
+          order={expected}
           reload={reload}
         />
       )}
@@ -453,7 +475,7 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
 }
 
 // Liste over svar med vertens verktøy: rediger, slå sammen, slett, koble og bekreft
-function ItemList({ items, data, fresh, links, canConfirm, grouped, reload }) {
+function ItemList({ items, data, fresh, links, canConfirm, grouped, order = [], reload }) {
   const [picked, setPicked] = useState([]);
   const children = (id) => data.responses.filter((r) => r.merged_into === id).length;
   const linkText = (id) => data.responses.find((r) => r.id === id)?.answer;
@@ -483,7 +505,7 @@ function ItemList({ items, data, fresh, links, canConfirm, grouped, reload }) {
   }
 
   const groups = grouped
-    ? [...new Set([...WORKSHOP.groups, ...items.map((r) => r.group_name)])].filter((g) => items.some((r) => r.group_name === g))
+    ? [...new Set([...order, ...WORKSHOP.groups, ...items.map((r) => r.group_name)])].filter((g) => items.some((r) => r.group_name === g))
     : [null];
 
   return (
@@ -502,7 +524,7 @@ function ItemList({ items, data, fresh, links, canConfirm, grouped, reload }) {
       <div className={grouped ? 'h-groups' : ''}>
         {groups.map((g) => (
           <div key={g || 'all'} className={grouped ? 'h-group' : 'h-flat'}>
-            {g && <h3>{g}</h3>}
+            {g && <h3>{ownerLabel(g)}</h3>}
             <ul>
               {items
                 .filter((r) => !g || r.group_name === g)
@@ -536,7 +558,7 @@ function ItemList({ items, data, fresh, links, canConfirm, grouped, reload }) {
                       </select>
                     )}
                     <span className="answer-meta">
-                      {!g && `${r.group_name}, `}
+                      {!g && `${ownerLabel(r.group_name)}, `}
                       {r.author ? `${r.author}, ` : ''}
                       {time(r.created_at)}
                       {children(r.id) > 0 && (

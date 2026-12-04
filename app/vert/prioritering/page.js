@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { WORKSHOP } from '@/lib/config';
+import { ownerLabel } from '@/lib/pairs';
 import { SummaryView, PlanTable } from '@/components/Flow';
 import { sourceId, visible, summary, planRows, buildSteps } from '@/lib/flow';
 
@@ -175,7 +176,11 @@ export default function PriorityScreen() {
                     </span>
                   )}
                   <span className="answer-meta">
-                    {it.group_name}
+                    {(WORKSHOP.pairs || {})[it.group_name] || WORKSHOP.groups.length === 1
+                      ? ownerLabel(it.group_name)
+                      : it.author
+                        ? `${it.author}, ${it.group_name}`
+                        : it.group_name}
                     {view.showCounts ? `, ${it.votes} ${it.votes === 1 ? 'stemme' : 'stemmer'}` : ''}
                   </span>
                 </span>

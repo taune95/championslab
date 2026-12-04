@@ -2,6 +2,7 @@ import { getSession, newVoterId, attachVoter } from '@/lib/session';
 import { db } from '@/lib/supabase';
 import { json, fail } from '@/lib/http';
 import { WORKSHOP } from '@/lib/config';
+import { ownersOf, voterKey, pairOf, pairMembers } from '@/lib/pairs';
 import { loadAll } from '@/lib/load';
 import { sourceId, visible, voteCounts, linkOptions, contextBlocks, planRows, summary, buildSteps } from '@/lib/flow';
 
@@ -36,11 +37,12 @@ export async function GET(req) {
           selected: Boolean(x.selected),
         }));
       const qVotes = votes.filter((v) => v.question_id === qu.id);
+      const vk = voterKey(qu, s, voter);
       const ballot = {
         phase,
         limit: Math.min(qu.votes_per_person || WORKSHOP.votesPerPerson || 3, options.length),
-        myVotes: qVotes.filter((v) => v.voter_id === voter).map((v) => v.response_id),
-        confirmed: confirmations.some((c) => c.question_id === qu.id && c.voter_id === voter),
+        myVotes: qVotes.filter((v) => v.voter_id === vk).map((v) => v.response_id),
+        confirmed: confirmations.some((c) => c.question_id === qu.id && c.voter_id === vk),
       };
       if (phase === 'result') {
         options = options.map((o) => ({ ...o, votes: count[o.id] || 0 })).sort((a, b) => b.votes - a.votes);
@@ -96,16 +98,18 @@ export async function GET(req) {
       return { ...cat, questionCount: list.length, questions: cat.is_open ? list : [] };
     });
     const mine = responses
-      .filter((x) => x.group_name === s.g && !x.merged_into)
+      .filter((x) => ownersOf(s).includes(x.group_name) && !x.merged_into)
       .map((x) => ({
         id: x.id,
         question_id: x.question_id,
+        group_name: x.group_name,
         author: x.author,
         answer: x.answer,
         created_at: x.created_at,
         link: x.link_response_id ? responses.find((y) => y.id === x.link_response_id)?.answer || null : null,
       }));
-    const res = json({ group: s.g, name: s.n, categories, responses: mine, ballots, flow, links, contexts, numbers });
+    const myPair = pairOf(s.n);
+    const res = json({ group: s.g, name: s.n, pair: myPair, pairMembers: myPair ? pairMembers(myPair) : [], categories, responses: mine, ballots, flow, links, contexts, numbers });
     return attachVoter(res, s, voter);
   } catch (e) {
     return fail(e);
