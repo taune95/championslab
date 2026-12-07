@@ -4,6 +4,8 @@ import { fail } from '@/lib/http';
 import { WORKSHOP } from '@/lib/config';
 import { loadAll } from '@/lib/load';
 import { visible, summary, planRows, actionCards, ownershipRows, fmtDue } from '@/lib/flow';
+import { report } from '@/lib/kinds';
+import { reportMd } from '@/lib/reportmd';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +48,21 @@ export async function GET(req) {
     for (const x of votes) voteCount[x.response_id] = (voteCount[x.response_id] || 0) + 1;
     const textOf = (id) => responses.find((r) => r.id === id)?.answer || '';
 
+    if (format === 'json') {
+      const body = JSON.stringify({ title: WORKSHOP.title, exported: new Date().toISOString(), ...report(all) }, null, 2);
+      return file(body, 'application/json', `sluttrapport-${stamp}.json`);
+    }
+    const p30 = questions.find((x) => x.kind === 'plan30');
+    if (format === 'plan' && p30) {
+      const rep = report(all);
+      const rows = [['Eksperiment', 'Tittel', 'Eier', 'Første leveranse', 'Frist']];
+      for (const e of rep.experiments) rows.push([e.label, e.title, e.owner || '', e.deliverable || '', fmtDue(e.due)]);
+      rows.push([]);
+      rows.push(['Neste møte', fmtDue(rep.meetings.next_meeting)]);
+      rows.push(['Demo av resultater', fmtDue(rep.meetings.demo)]);
+      rows.push(['Deling med Consulting', rep.meetings.share || '']);
+      return file(csv(rows), 'text/csv', `handlingsplan-${stamp}.csv`);
+    }
     const ownQ = questions.filter((x) => x.kind === 'ownership');
     if (format === 'plan' && ownQ.length) {
       const rows = [['Tiltak', 'Mål', 'Eier', 'Status', 'Første steg', 'Frist', 'Ferdig når', 'Spredning', 'Timer per uke', 'Par']];
@@ -100,7 +117,9 @@ export async function GET(req) {
     }
 
     // Markdown: resultatsiden først, deretter alle svar
-    let md = `# ${WORKSHOP.title}\n\nEksportert ${fmtTime(new Date().toISOString())}.\n\n## Resultat\n`;
+    let md = `# ${WORKSHOP.title}\n\nEksportert ${fmtTime(new Date().toISOString())}.\n`;
+    if (questions.some((x) => ['sortboard', 'areaboard', 'plan30'].includes(x.kind))) md += `\n# Sluttrapport\n${reportMd(report(all))}`;
+    md += '\n## Resultat\n';
     for (const sec of summary(all, null)) {
       md += `\n### ${sec.title}\n`;
       if (sec.type === 'ownership') {

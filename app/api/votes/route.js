@@ -28,11 +28,12 @@ export async function POST(req) {
     const voteQuestionId = askedQuestion || r.question_id;
     const { data: vq } = await sb
       .from('questions')
-      .select('id, phase, source_question_id, votes_per_person, work_mode')
+      .select('id, kind, phase, source_question_id, votes_per_person, work_mode, config')
       .eq('id', voteQuestionId)
       .single();
     if (!vq) return fail('Fant ikke spørsmålet', 404);
-    if ((vq.source_question_id || vq.id) !== r.question_id) return fail('Tiltaket hører ikke til denne avstemmingen', 400);
+    const sources = vq.config?.sources?.length ? vq.config.sources : [vq.source_question_id || vq.id];
+    if (!sources.includes(r.question_id)) return fail('Forslaget hører ikke til denne avstemmingen', 400);
     if (vq.phase !== 'vote') return fail('Prioriteringen er avsluttet.', 403);
     voter = voterKey(vq, s, personId);
     r.question_id = vq.id; // stemmen registreres på avstemmingsspørsmålet
@@ -52,6 +53,20 @@ export async function POST(req) {
     if (mErr) return fail(mErr);
 
     const existing = mine.find((v) => v.response_id === responseId);
+    if (vq.kind === 'areaboard' && !existing) {
+      // Én stemme per område: bytt ut en eventuell stemme på et annet forslag i samme område
+      const field = vq.config?.group_field || 'area';
+      const ids = mine.map((v) => v.response_id);
+      const { data: rows } = ids.length ? await sb.from('responses').select('id, fields').in('id', [...ids, responseId]) : { data: [] };
+      const { data: me } = await sb.from('responses').select('fields').eq('id', responseId).single();
+      const area = me?.fields?.[field];
+      const same = (rows || []).filter((x) => x.id !== responseId && x.fields?.[field] === area).map((x) => x.id);
+      if (same.length) await sb.from('votes').delete().eq('question_id', vq.id).eq('voter_id', voter).in('response_id', same);
+      const { error } = await sb.from('votes').insert({ response_id: responseId, question_id: vq.id, voter_id: voter, group_name: s.g });
+      if (error && error.code !== '23505') return fail(error);
+      const { data: now } = await sb.from('votes').select('response_id').eq('question_id', vq.id).eq('voter_id', voter);
+      return attachVoter(json({ myVotes: (now || []).map((v) => v.response_id) }), s, personId);
+    }
     if (existing) {
       const { error } = await sb.from('votes').delete().eq('id', existing.id);
       if (error) return fail(error);
@@ -59,7 +74,7 @@ export async function POST(req) {
       const { count } = await sb
         .from('responses')
         .select('id', { count: 'exact', head: true })
-        .eq('question_id', vq.source_question_id || vq.id)
+        .in('question_id', sources)
         .is('merged_into', null);
       const limit = Math.min(vq.votes_per_person || WORKSHOP.votesPerPerson || 3, count || 0);
       if (mine.length >= limit) {

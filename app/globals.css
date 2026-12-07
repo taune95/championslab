@@ -460,3 +460,57 @@ select:focus { border-color: var(--charcoal); outline: none; }
 .timer-bar { display: block; height: 8px; background: var(--pale); margin-top: 0.4em; }
 .timer-fill { display: block; height: 100%; background: var(--red); transition: width 0.25s linear; }
 .mode-note + .context { margin-top: 0.5rem; }
+
+/* Moduler */
+.step-badge { display: inline-block; font-size: 0.8rem; font-weight: 700; color: var(--white); background: var(--charcoal); padding: 0.2rem 0.55rem; border-radius: 4px; margin: 0 0 0.6rem; }
+.step-list { list-style: none; padding: 0; margin: 0 0 0.6rem; display: grid; gap: 0.25rem; }
+.step-list li { font-size: 0.85rem; font-weight: 700; background: var(--bg); padding: 0.3rem 0.6rem; border-left: 3px solid var(--charcoal); }
+.cat-ref { background: var(--white); border-left: 4px solid var(--slate); padding: 0.8rem 1rem; margin: 0.5rem 0 1rem; }
+.cat-ref p { margin: 0 0 0.3rem; }
+.cat-ref-min { font-size: 0.8rem; font-weight: 700; color: var(--red); }
+.cat-ref-card { font-style: italic; color: var(--slate); }
+.pinned { background: var(--white); border-left: 4px solid var(--cobalt); padding: 0.7rem 1rem; margin: 0.5rem 0 1rem; }
+.pinned-label { font-size: 0.75rem; font-weight: 700; color: var(--cobalt); margin: 0 0 0.2rem; text-transform: none; }
+.pinned-text { font-weight: 700; margin: 0; white-space: pre-wrap; }
+.pinned.on-screen { font-size: 1.2em; margin-top: 1em; }
+.blocks { display: grid; gap: 0.5rem; margin: 0.5rem 0 0; }
+.blocks .block dt { font-size: 0.8rem; font-weight: 700; color: var(--slate); }
+.blocks .block dd { margin: 0; white-space: pre-wrap; }
+.blocks.meta { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-top: 1rem; }
+.field-head { display: flex; justify-content: space-between; gap: 0.5rem; }
+.field-help { font-weight: 400; font-size: 0.85rem; }
+.counter { font-weight: 400; font-size: 0.8rem; color: var(--slate); }
+.counter.over { color: var(--burgundy); font-weight: 700; }
+.pair-view { background: var(--bg); padding: 0.8rem 1rem; margin: 0.6rem 0; }
+.pair-answer { background: var(--white); padding: 0.6rem 0.8rem; margin-top: 0.5rem; }
+.present-card { background: var(--bg); padding: 1rem 1.2rem; border-top: 4px solid var(--red); margin-top: 0.5rem; }
+.present-card.big { background: rgba(255, 255, 255, 0.92); padding: 1.6em 2em; max-width: 1200px; font-size: 1.3em; }
+.present-title { font-weight: 700; font-size: 1.1em; margin: 0 0 0.3rem; }
+.info-card { background: var(--white); border-top: 4px solid var(--cobalt); padding: 1rem 1.2rem; margin-top: 0.5rem; }
+.info-card.big { background: rgba(255, 255, 255, 0.92); padding: 1.6em 2em; font-size: 1.4em; max-width: 1200px; }
+.info-body { white-space: pre-wrap; margin: 0; }
+.board.two { grid-template-columns: 1fr 1fr; }
+@media (max-width: 700px) { .board.two { grid-template-columns: 1fr; } }
+.idea.marked { border-left-color: var(--red); background: #fff; box-shadow: 0 0 0 2px var(--red) inset; }
+.idea.grouped { border: 2px dashed var(--slate); }
+.board-col.prio { border-top-color: var(--cobalt); }
+.vote-btn { padding: 0.3rem 0.7rem; font-size: 0.85rem; align-self: flex-start; margin-top: 0.3rem; }
+.area-pick { background: var(--bg); padding: 0.7rem 0.9rem; margin: 0.6rem 0; }
+.wide-field { grid-column: 1 / -1; }
+.big-number { font-size: 1.6rem; font-weight: 700; color: var(--red); margin: 0.2rem 0; }
+.report-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+.report-cols h3 { font-size: 1rem; }
+.exp-card { background: var(--bg); padding: 0.9rem 1rem; margin-top: 0.6rem; }
+.exp-card h3 { margin: 0.2rem 0; }
+.report-page { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem 3rem; background: var(--white); min-height: 100vh; }
+.report-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.report-logo { margin-bottom: 1rem; }
+.report .summary-section { background: var(--white); border: 1px solid var(--pale); border-left: 4px solid var(--red); }
+.big-h { font-size: 2.2em; }
+@media print {
+  body::before, body::after { display: none; }
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  .report-page { padding: 0; }
+  .summary-section, .exp-card { break-inside: avoid; }
+}

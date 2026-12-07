@@ -7,6 +7,8 @@ import { SummaryView, PlanTable } from '@/components/Flow';
 import { sourceId, visible, summary, planRows, buildSteps, goalsOf, goalVoteFor, boardData, actionCards, ownershipRows, fmtDue } from '@/lib/flow';
 import { BoardColumns } from '@/components/Kinds';
 import { CardFields } from '@/components/HostKinds';
+import { PresentCard, SortColumns, AreaColumns, Plan30Table, ReportView, PinnedBanner } from '@/components/Engine';
+import { presentCards, sortBoard, areaBoard, plan30, report, pinned, sourcesOf } from '@/lib/kinds';
 
 // Storskjerm. Når verten styrer fremdriften, viser skjermen steget deltakerne følger.
 // Ellers følger den spørsmålet verten sist startet eller avsluttet prioritering på (eller ?q=).
@@ -38,14 +40,15 @@ export default function PriorityScreen() {
 
   const view = useMemo(() => {
     if (!data) return null;
-    const ctx = { ...data, votes: data.votes || [], plan: data.plan || [], volunteers: data.volunteers || [] };
+    const ctx = { ...data, votes: data.votes || [], plan: data.plan || [], volunteers: data.volunteers || [], kv: data.kv || [] };
+    const structured = data.questions?.some((x) => ['sortboard', 'areaboard', 'plan30'].includes(x.kind));
     const all = data.categories.flatMap((c) => c.questions.map((q) => ({ ...q, category: c })));
     const st = data.state;
     if (!fixedId && st?.view === 'summary') {
       const c = data.categories.find((x) => x.id === st.active_category_id);
       return { summaryTitle: `Oppsummering av ${c?.title || ''}`, sections: summary(ctx, st.active_category_id) };
     }
-    if (!fixedId && st?.view === 'final') return { summaryTitle: 'Resultat av workshopen', sections: summary(ctx, null) };
+    if (!fixedId && st?.view === 'final') return structured ? { report: report(ctx) } : { summaryTitle: 'Resultat av workshopen', sections: summary(ctx, null) };
     let q = fixedId ? all.find((x) => x.id === fixedId) : null;
     if (!q && st?.view === 'question') q = all.find((x) => x.id === st.active_question_id);
     if (!q) {
@@ -61,6 +64,18 @@ export default function PriorityScreen() {
 
     const number = buildSteps(data.categories, data.questions || all).steps.find((s) => s.question_id === q.id)?.number;
     if (q.kind === 'plan') return { q, number, plan: planRows(q, data.responses, ctx.plan, ctx.volunteers) };
+    const pin = pinned(ctx);
+    if (q.kind === 'present') {
+      const cards = presentCards(q, ctx);
+      return {
+        q, number, special: 'present', cards, pin, ff: q.config?.facilitator_field ? { label: q.config.facilitator_field.label, text: q.facilitator_text || '', locked: q.locked } : null,
+        idx: Math.min(st?.present_index || 0, Math.max(0, cards.length - 1)), timer: q.config?.timer || null, started: st?.timer_started_at,
+      };
+    }
+    if (q.kind === 'info') return { q, number, special: 'info', pin, title: q.config?.title || q.text, body: q.facilitator_text || q.config?.body || '' };
+    if (q.kind === 'sortboard') return { q, number, special: 'sortboard', pin, board: sortBoard(q, ctx) };
+    if (q.kind === 'areaboard') return { q, number, special: 'areaboard', pin, board: areaBoard(q, ctx) };
+    if (q.kind === 'plan30') return { q, number, special: 'plan30', pin, plan: plan30(q, ctx) };
     if (q.kind === 'story') {
       const items = visible(data.responses, q.id);
       return { q, number, special: 'story', items, idx: Math.min(st?.present_index || 0, Math.max(0, items.length - 1)) };
@@ -72,7 +87,10 @@ export default function PriorityScreen() {
       return { q, number, special: 'actioncard', cards, idx: Math.min(st?.present_index || 0, Math.max(0, cards.length - 1)), timer: q.config?.timer || 60, started: st?.timer_started_at };
     }
     if (q.kind === 'ownership') return { q, number, special: 'ownership', rows: ownershipRows(q, ctx), turn: st?.turn_name, rules: q.config?.rules };
-    const rs = visible(data.responses, sourceId(q));
+    const rs = sourcesOf(q)
+      .flatMap((sid) => visible(data.responses, sid))
+      .filter((r) => !r.fields?.fixed)
+      .map((r) => (r.fields?.task ? { ...r, answer: r.fields.task } : r));
     const votes = (data.votes || []).filter((v) => v.question_id === q.id);
     const count = {};
     for (const v of votes) count[v.response_id] = (count[v.response_id] || 0) + 1;
@@ -137,6 +155,12 @@ export default function PriorityScreen() {
         </div>
       )}
 
+      {view?.report && (
+        <section className="pscreen-body pscreen-summary">
+          <ReportView rep={view.report} />
+        </section>
+      )}
+
       {view?.sections && (
         <section className="pscreen-body pscreen-summary">
           <SummaryView title={view.summaryTitle} sections={view.sections} />
@@ -157,7 +181,7 @@ export default function PriorityScreen() {
         <section className="pscreen-body">
           <p className="pscreen-cat">
             {view.q.category.title}
-            {view.number ? `. Spørsmål ${view.number}` : ''}
+            {view.number ? ` · Spørsmål ${view.number}` : ''}
           </p>
           <h1>{view.q.text}</h1>
           <p className="pscreen-status">
@@ -228,11 +252,89 @@ function Special({ view }) {
     <>
       <p className="pscreen-cat">
         {view.q.category.title}
-        {view.number ? `. Spørsmål ${view.number}` : ''}
+        {view.number ? ` · Spørsmål ${view.number}` : ''}
       </p>
       <h1>{view.q.text}</h1>
     </>
   );
+
+  const pinBox = view.pin && view.pin.text && (view.q.category.sort_order ?? 0) > view.pin.after ? <PinnedBanner pinned={view.pin} category={view.q.category} /> : null;
+
+  if (view.special === 'present') {
+    const c = view.cards[view.idx];
+    const started = view.started ? new Date(view.started).getTime() : null;
+    const left = view.timer ? (started ? Math.max(0, view.timer - Math.floor((now - started) / 1000)) : view.timer) : null;
+    return (
+      <section className="pscreen-body">
+        {head}
+        {pinBox}
+        {!c && <p className="pscreen-status">Kortene vises her når svarene er sendt inn.</p>}
+        {c && (
+          <>
+            <div className="action-top">
+              <p className="pscreen-status">
+                Kort {view.idx + 1} av {view.cards.length}
+              </p>
+              {view.timer && <span className={`timer${started && left <= 10 ? ' low' : ''}${started && left === 0 ? ' done' : ''}`}>{left} s</span>}
+            </div>
+            {view.timer && started && (
+              <span className="timer-bar">
+                <span className="timer-fill" style={{ width: `${(left / view.timer) * 100}%` }} />
+              </span>
+            )}
+            <PresentCard card={c} big />
+          </>
+        )}
+        {view.ff && (
+          <div className="pinned on-screen">
+            <p className="pinned-label">{view.ff.label}</p>
+            <p className="pinned-text">{view.ff.text || 'Skrives nå ...'}</p>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  if (view.special === 'info') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        <article className="info-card big">
+          <p className="present-title">{view.title}</p>
+          <p className="info-body">{view.body}</p>
+        </article>
+      </section>
+    );
+  }
+
+  if (view.special === 'sortboard') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        <SortColumns board={view.board} big />
+      </section>
+    );
+  }
+
+  if (view.special === 'areaboard') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        {pinBox}
+        <AreaColumns board={view.board} showVotes big />
+      </section>
+    );
+  }
+
+  if (view.special === 'plan30') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        {pinBox}
+        <Plan30Table plan={view.plan} />
+      </section>
+    );
+  }
 
   if (view.special === 'story') {
     const s = view.items[view.idx];

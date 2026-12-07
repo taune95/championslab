@@ -29,17 +29,41 @@ export async function POST(req) {
       // Låser de N forslagene med flest stemmer og avslutter avstemmingen
       const { data: q } = await sb.from('questions').select('id, source_question_id, config').eq('id', id).single();
       const n = Number(q?.config?.lock_top || 1);
-      const src = q.source_question_id || q.id;
-      const [{ data: rs }, { data: vs }] = await Promise.all([
-        sb.from('responses').select('id, created_at').eq('question_id', src).is('merged_into', null),
+      const srcs = q.config?.sources?.length ? q.config.sources : [q.source_question_id || q.id];
+      const [{ data: rsAll }, { data: vs }] = await Promise.all([
+        sb.from('responses').select('id, created_at, fields').in('question_id', srcs).is('merged_into', null),
         sb.from('votes').select('response_id').eq('question_id', id),
       ]);
+      const rs = (rsAll || []).filter((r) => !r.fields?.fixed);
       const count = {};
       for (const v of vs || []) count[v.response_id] = (count[v.response_id] || 0) + 1;
       const ranked = (rs || []).sort((a, b) => (count[b.id] || 0) - (count[a.id] || 0) || String(a.created_at).localeCompare(String(b.created_at)));
-      await sb.from('responses').update({ selected: false, rank: null }).eq('question_id', src);
+      await sb.from('responses').update({ selected: false, rank: null }).in('question_id', srcs);
       for (let i = 0; i < Math.min(n, ranked.length); i++) {
         await sb.from('responses').update({ selected: true, rank: i + 1 }).eq('id', ranked[i].id);
+      }
+      await sb.from('questions').update({ phase: 'result', phase_changed_at: new Date().toISOString() }).eq('id', id);
+    }
+    if (body.lock_areas) {
+      // Ett forslag per område: eneste forslag, eller det med flest stemmer
+      const { data: q } = await sb.from('questions').select('id, source_question_id, config').eq('id', id).single();
+      const field = q.config?.group_field || 'area';
+      const textKey = q.config?.text_field || 'task';
+      const [{ data: rs }, { data: vs }, { data: kvs }] = await Promise.all([
+        sb.from('responses').select('id, fields, answer, created_at').eq('question_id', q.source_question_id).is('merged_into', null),
+        sb.from('votes').select('response_id').eq('question_id', id),
+        sb.from('workshop_kv').select('key, value').eq('question_id', id).like('key', 'area:%'),
+      ]);
+      const count = {};
+      for (const v of vs || []) count[v.response_id] = (count[v.response_id] || 0) + 1;
+      const byArea = {};
+      for (const r of rs || []) (byArea[r.fields?.[field]] ||= []).push(r);
+      for (const [area, list] of Object.entries(byArea)) {
+        if (!area || area === 'undefined') continue;
+        list.sort((a, b) => (count[b.id] || 0) - (count[a.id] || 0) || String(a.created_at).localeCompare(String(b.created_at)));
+        const prev = (kvs || []).find((x) => x.key === `area:${area}`)?.value || {};
+        const w = list[0];
+        await sb.from('workshop_kv').upsert({ question_id: id, key: `area:${area}`, value: { ...prev, winner_id: w.id, representative: prev.representative || w.fields?.[textKey] || w.answer } });
       }
       await sb.from('questions').update({ phase: 'result', phase_changed_at: new Date().toISOString() }).eq('id', id);
     }

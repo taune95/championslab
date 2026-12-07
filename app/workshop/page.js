@@ -5,6 +5,7 @@ import Header, { logout } from '@/components/Header';
 import { WORKSHOP } from '@/lib/config';
 import { ContextBlocks, SummaryView } from '@/components/Flow';
 import { StoryForm, FieldsForm, MilestonesView, BoardView, ActionCardForm, OwnershipView } from '@/components/Kinds';
+import { FormCard, PresentView, InfoCard, SortBoardView, AreaBoardView, Plan30View, CategoryRef, PinnedBanner, ReportView } from '@/components/Engine';
 import { createContext, useContext } from 'react';
 
 const Me = createContext({ name: null, pair: null, pairMembers: [] });
@@ -180,6 +181,8 @@ export default function WorkshopPage() {
             </button>
             <h1>{active.title}</h1>
             {active.description && <p className="lead">{active.description}</p>}
+            <PinnedBanner pinned={data.pinned} category={active} />
+            <CategoryRef category={active} />
             {!active.is_open && (
               <p className="notice">Verten har stengt denne kategorien. Svarene dere har sendt, er lagret.</p>
             )}
@@ -208,6 +211,12 @@ export default function WorkshopPage() {
 function QuestionCard({ index, question, responses, ballot, onChange, linkOptions, extras }) {
   const k = question.kind;
   const common = { index, question, onChange, extras, responses, modeNote: <ModeNote question={question} /> };
+  if (k === 'form') return <FormCard {...common} />;
+  if (k === 'present') return <PresentView {...common} />;
+  if (k === 'info') return <InfoCard {...common} />;
+  if (k === 'sortboard') return <SortBoardView {...common} />;
+  if (k === 'areaboard') return <AreaBoardView {...common} />;
+  if (k === 'plan30') return <Plan30View {...common} />;
   if (k === 'story') return <StoryForm {...common} />;
   if (k === 'milestones') return <MilestonesView {...common} />;
   if (k === 'board') return <BoardView {...common} />;
@@ -242,6 +251,12 @@ function FlowView({ data, byQuestion, onChange }) {
           </p>
         )}
       </div>
+      {f.view === 'question' && (
+        <>
+          <PinnedBanner pinned={data.pinned} category={f.category} />
+          {q && (q.sort_order === 1 || q.sort_order === undefined) && <CategoryRef category={f.category} />}
+        </>
+      )}
 
       {f.view === 'question' && q && (
         <>
@@ -263,7 +278,7 @@ function FlowView({ data, byQuestion, onChange }) {
       )}
 
       {f.view === 'summary' && <SummaryView title={`Oppsummering av ${f.category?.title || ''}`} sections={f.summary} />}
-      {f.view === 'final' && <SummaryView title="Resultat av workshopen" sections={f.summary} />}
+      {f.view === 'final' && (f.report ? <ReportView rep={f.report} /> : <SummaryView title="Resultat av workshopen" sections={f.summary} />)}
     </div>
   );
 }

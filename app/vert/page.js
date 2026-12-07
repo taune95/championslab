@@ -8,6 +8,9 @@ import { buildSteps, stepKey, summary, visible, voteCounts, linkOptions, planRow
 import { expectedOwners, ownerLabel } from '@/lib/pairs';
 import { PresentControls, PolishedEditor, MilestoneEditor, BoardHost, ActionCardsHost, OwnershipHost } from '@/components/HostKinds';
 import { actionCards } from '@/lib/flow';
+import { FormHost, PresentHost, InfoHost, SortBoardHost, AreaBoardHost, Plan30Host } from '@/components/EngineHost';
+import { StepBadge, ReportView } from '@/components/Engine';
+import { report, experiments } from '@/lib/kinds';
 
 const clock = (d) => d.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
@@ -78,6 +81,8 @@ export default function HostPage() {
         responses: data.responses,
         votes: data.votes || [],
         plan: data.plan || [],
+        kv: data.kv || [],
+        state: data.state,
         volunteers: data.volunteers || [],
       },
     [data]
@@ -205,12 +210,14 @@ export default function HostPage() {
                       <span>{c.title}</span>
                       <span className="count">{countFor(c)}</span>
                     </button>
-                    <button
-                      className={`cat-sub${view?.type === 'summary' && view.id === c.id ? ' on' : ''}`}
-                      onClick={() => setView({ type: 'summary', id: c.id })}
-                    >
-                      Oppsummering
-                    </button>
+                    {c.questions.some((q) => q.summary_label) && (
+                      <button
+                        className={`cat-sub${view?.type === 'summary' && view.id === c.id ? ' on' : ''}`}
+                        onClick={() => setView({ type: 'summary', id: c.id })}
+                      >
+                        Oppsummering
+                      </button>
+                    )}
                   </div>
                   <label className="switch">
                     <input type="checkbox" checked={c.is_open} onChange={() => toggle(c)} />
@@ -220,7 +227,7 @@ export default function HostPage() {
               ))}
               <li className={view?.type === 'final' ? 'active' : ''}>
                 <button className="cat-select" onClick={() => setView({ type: 'final' })}>
-                  <span>Resultatside</span>
+                  <span>Sluttrapport</span>
                 </button>
               </li>
             </ul>
@@ -237,6 +244,9 @@ export default function HostPage() {
             </a>
             <a className="btn btn-secondary btn-wide" href="/api/host/export?format=md">
               Resultat til Claude (Markdown)
+            </a>
+            <a className="btn btn-secondary btn-wide" href="/vert/rapport" target="_blank" rel="noreferrer">
+              Sluttrapport (PDF og JSON)
             </a>
 
             <p className="side-label">Visning</p>
@@ -292,7 +302,11 @@ export default function HostPage() {
             {view?.type === 'final' && (
               <>
                 <StepButton active={activeKey === 'final'} onClick={() => go(flow.steps.find((s) => s.key === 'final'))} />
-                <SummaryView title="Resultat av workshopen" sections={summary(ctx, null)} />
+                {data.questions.some((x) => ['sortboard', 'areaboard', 'plan30'].includes(x.kind)) ? (
+                  <ReportView rep={report(ctx)} />
+                ) : (
+                  <SummaryView title="Resultat av workshopen" sections={summary(ctx, null)} />
+                )}
               </>
             )}
 
@@ -354,14 +368,18 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
   const structured = data.questions.some((x) => x.kind && x.kind !== 'text');
   const inlineVote = kind === 'text' && !feedsVote && !structured;
   const isVote = kind === 'vote' || (inlineVote && phase !== 'answer');
+  const multi = kind === 'vote' && q.config?.sources?.length;
   const srcId = kind === 'vote' ? q.source_question_id : q.id;
-  const srcQ = data.questions.find((x) => x.id === srcId);
-  const items = visible(data.responses, srcId);
+  const srcQ = multi ? null : data.questions.find((x) => x.id === srcId);
+  const items = (multi ? q.config.sources.flatMap((id) => visible(data.responses, id)) : visible(data.responses, srcId))
+    .filter((r) => !r.fields?.fixed)
+    .map((r) => (r.fields?.task && kind === 'vote' ? { ...r, answer: r.fields.task } : r));
+  const fixedExp = multi ? experiments(q, ctx).filter((e) => e.fixed) : [];
   const counts = voteCounts(data.votes || [], q.id);
   const voters = new Set((data.votes || []).filter((v) => v.question_id === q.id).map((v) => v.voter_id)).size;
   const confirmedCount = (data.confirmations || []).filter((c) => c.question_id === q.id).length;
   const expected = expectedOwners(q);
-  const waiting = !['text', 'story', 'board'].includes(kind) || isVote ? [] : expected.filter((o) => !items.some((r) => r.group_name === o || r.author === o));
+  const waiting = !['text', 'story', 'board', 'form'].includes(kind) || isVote || (kind === 'form' && !(q.config?.fields || []).length) ? [] : expected.filter((o) => !items.some((r) => r.group_name === o || r.author === o));
   const links = srcQ ? linkOptions(srcQ, data.questions, data.responses, data.votes || []) : [];
 
   async function setPhase(p) {
@@ -379,7 +397,7 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
   }
 
   const tagText =
-    { story: 'Framtidssak', milestones: 'Milepæler', board: 'Idétavle', actioncard: 'Tiltakskort', ownership: q.locked ? 'Låst' : 'Eierskap' }[kind] ||
+    { story: 'Framtidssak', milestones: 'Milepæler', board: 'Idétavle', actioncard: 'Tiltakskort', ownership: q.locked ? 'Låst' : 'Eierskap', form: 'Skjema', present: 'Karusell', info: 'Fast kort', sortboard: 'Tavle', areaboard: { answer: 'Områdetavle', vote: 'Stemming pågår', result: 'Forslag låst' }[phase], plan30: q.locked ? 'Låst' : 'Plan' }[kind] ||
     (kind === 'plan' ? 'Handlingsplan' : phase === 'vote' ? 'Avstemming pågår' : phase === 'result' ? 'Resultat vises' : kind === 'vote' ? 'Klargjør forslag' : 'Svarrunde');
 
   return (
@@ -398,8 +416,14 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
         </span>
       </div>
       <h2>{q.text}</h2>
+      <StepBadge question={q} />
+      {fixedExp.map((e) => (
+        <p key={e.id} className="ready">
+          {e.label} er gitt: {e.title}
+        </p>
+      ))}
       {kind === 'vote' && srcQ && <p className="muted">Forslagene hentes fra: {srcQ.text}</p>}
-      {kind !== 'plan' && Object.keys(WORKSHOP.pairs || {}).length > 0 && (
+      {['text', 'vote', 'form'].includes(kind) && Object.keys(WORKSHOP.pairs || {}).length > 0 && (
         <div className="mode-toggle" role="radiogroup" aria-label="Arbeidsform">
           <span className="answer-meta">Arbeidsform:</span>
           <button className={`mode-btn${q.work_mode !== 'pair' ? ' on' : ''}`} role="radio" aria-checked={q.work_mode !== 'pair'} onClick={() => setMode('individual')}>
@@ -466,6 +490,12 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
         </>
       )}
       {kind === 'ownership' && <OwnershipHost q={q} data={data} reload={reload} />}
+      {kind === 'form' && <FormHost q={q} data={data} reload={reload} />}
+      {kind === 'present' && <PresentHost q={q} data={data} active={active} reload={reload} />}
+      {kind === 'info' && <InfoHost q={q} reload={reload} />}
+      {kind === 'sortboard' && <SortBoardHost q={q} data={data} reload={reload} />}
+      {kind === 'areaboard' && <AreaBoardHost q={q} data={data} reload={reload} />}
+      {kind === 'plan30' && <Plan30Host q={q} data={data} reload={reload} />}
       {kind === 'vote' && q.config?.polished && phase === 'result' && <PolishedEditor q={q} reload={reload} />}
 
       {['text', 'story'].includes(kind) && !isVote && (
