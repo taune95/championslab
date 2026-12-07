@@ -596,6 +596,7 @@ export function Plan30Table({ plan }) {
           </tbody>
         </table>
       </div>
+      {(plan.metaFields || ['next_meeting', 'demo', 'share']).length > 0 && (
       <dl className="blocks meta">
         {(plan.metaFields || ['next_meeting', 'demo', 'share']).map((k) => (
           <div key={k} className="block">
@@ -604,6 +605,7 @@ export function Plan30Table({ plan }) {
           </div>
         ))}
       </dl>
+      )}
     </>
   );
 }
@@ -807,6 +809,7 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
           </article>
         ))}
       </section>
+      {(rep.metaFields || ['next_meeting', 'demo', 'share']).length > 0 && (
       <section className="summary-section">
         <h2>Møteplan</h2>
         <Blocks
@@ -816,6 +819,7 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
           }))}
         />
       </section>
+      )}
       <section className="summary-section">
         <h2>Forpliktelser før neste møte</h2>
         <ul className="summary-list">

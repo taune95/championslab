@@ -399,7 +399,7 @@ export function AreaBoardHost({ q, data, reload }) {
 
 export function Plan30Host({ q, data, reload }) {
   const p = plan30(q, ctxOf(data));
-  const people = WORKSHOP.participants || [];
+  const people = q.config?.owners || WORKSHOP.participants || [];
   const setRow = async (r, patch) => {
     await kvSet(q.id, [{ key: `exp:${r.id}`, value: { title: r.title || '', owner: r.owner || '', deliverable: r.deliverable || '', due: r.due || '', ...patch } }]);
     reload();
@@ -458,7 +458,7 @@ export function Plan30Host({ q, data, reload }) {
       </div>
       {!p.rows.length && <p className="muted">Ingen eksperimenter ennå.</p>}
       <div className="plan-grid">
-        <label className="plan-field">
+        <label className="plan-field" style={{ display: p.metaFields.includes('next_meeting') ? undefined : 'none' }}>
           <span>Neste møte</span>
           <input type="date" value={p.meta.next_meeting || ''} disabled={q.locked} onChange={(e) => setMeta({ next_meeting: e.target.value })} />
         </label>
