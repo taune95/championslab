@@ -608,7 +608,121 @@ export function Plan30Table({ plan }) {
   );
 }
 
-export function Plan30View({ index, question, extras }) {
+// Felt som lagres når deltakeren går ut av feltet
+function Cell({ value, onSave, type = 'text', max, placeholder, options }) {
+  const [v, setV] = useState(value || '');
+  const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    if (!focus) setV(value || '');
+  }, [value, focus]);
+  const commit = (next) => {
+    if ((next || '') !== (value || '')) onSave(next);
+  };
+  if (options)
+    return (
+      <select value={v} onChange={(e) => { setV(e.target.value); onSave(e.target.value); }}>
+        <option value="">{placeholder || 'Velg ...'}</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <input
+      type={type}
+      value={v}
+      maxLength={max}
+      placeholder={placeholder}
+      onFocus={() => setFocus(true)}
+      onBlur={(e) => {
+        setFocus(false);
+        commit(e.target.value);
+      }}
+      onChange={(e) => {
+        setV(e.target.value);
+        if (type === 'date') onSave(e.target.value);
+      }}
+    />
+  );
+}
+
+function EditablePlan({ question, plan, onChange }) {
+  const [error, setError] = useState('');
+  const save = async (key, value) => {
+    setError('');
+    try {
+      await send('POST', '/api/plan30', { question_id: question.id, key, value });
+      await onChange();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const row = (r, patch) => save(`exp:${r.id}`, { title: r.title || '', owner: r.owner || '', deliverable: r.deliverable || '', due: r.due || '', ...patch });
+  const meta = (patch) => save('meta', { ...plan.meta, ...patch });
+  return (
+    <>
+      {error && <p className="error">{error}</p>}
+      <ul className="plan-rows">
+        {plan.rows.map((r) => (
+          <li key={r.id} className="plan-row">
+            <label className="field">
+              <span>{r.label}</span>
+              <Cell value={r.title} max={80} placeholder="Navn på eksperimentet" onSave={(t) => row(r, { title: t })} />
+            </label>
+            <label className="field">
+              <span>Eier</span>
+              <Cell value={r.owner} options={plan.people} placeholder="Velg eier" onSave={(t) => row(r, { owner: t })} />
+            </label>
+            <label className="field">
+              <span>Første leveranse</span>
+              <Cell value={r.deliverable} max={120} placeholder="Maks 120 tegn" onSave={(t) => row(r, { deliverable: t })} />
+            </label>
+            {plan.showDue && (
+              <label className="field">
+                <span>Frist</span>
+                <Cell type="date" value={r.due} onSave={(t) => row(r, { due: t })} />
+              </label>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="plan-grid">
+        {plan.metaFields.includes('next_meeting') && (
+          <label className="field">
+            <span>Neste møte</span>
+            <Cell type="date" value={plan.meta.next_meeting} onSave={(t) => meta({ next_meeting: t })} />
+          </label>
+        )}
+        {plan.metaFields.includes('demo') && (
+          <label className="field">
+            <span>Demo av resultater</span>
+            <Cell type="date" value={plan.meta.demo} onSave={(t) => meta({ demo: t })} />
+          </label>
+        )}
+        {plan.metaFields.includes('share') && (
+          <label className="field wide-field">
+            <span>Hvordan deler vi med Consulting?</span>
+            <Cell value={plan.meta.share} max={200} onSave={(t) => meta({ share: t })} />
+          </label>
+        )}
+      </div>
+      <p className="muted small-note">Alle kan fylle ut. Endringene lagres når du går ut av feltet.</p>
+    </>
+  );
+}
+
+export function Plan30View({ index, question, extras, onChange }) {
+  if (extras?.editable)
+    return (
+      <section className="question" id={`q-${question.id}`}>
+        {index ? <p className="q-index">Spørsmål {index}</p> : null}
+        <h2>{question.text}</h2>
+        <StepBadge question={question} />
+        <EditablePlan question={question} plan={extras} onChange={onChange} />
+      </section>
+    );
   return (
     <section className="question" id={`q-${question.id}`}>
       {index ? <p className="q-index">Spørsmål {index}</p> : null}
