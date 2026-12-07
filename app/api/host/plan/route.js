@@ -4,7 +4,7 @@ import { json, fail } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
 
-const FIELDS = ['owner', 'owner_confirmed', 'contributors', 'first_step', 'due_date', 'outcome'];
+const FIELDS = ['owner', 'owner_confirmed', 'contributors', 'first_step', 'due_date', 'outcome', 'status'];
 
 // Verten fyller ut eller endrer en rad i handlingsplanen, eller fjerner en frivillig
 export async function POST(req) {

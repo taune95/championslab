@@ -73,7 +73,33 @@ export function SummaryView({ sections, title }) {
       {sections?.map((s) => (
         <section key={s.id} className="summary-section">
           <h2>{s.title}</h2>
-          {s.type === 'plan' ? (
+          {s.type === 'ownership' ? (
+            <div className="plan-scroll">
+              <table className="plan-table compact">
+                <thead>
+                  <tr>
+                    <th>Tiltak</th>
+                    <th>Eier</th>
+                    <th>Første steg</th>
+                    <th>Frist</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.rows.map((r) => (
+                    <tr key={r.id} className={r.status === 'parked' ? 'parked' : ''}>
+                      <td>
+                        <strong>{r.tiltak}</strong>
+                        {r.goal && <span className="answer-meta">{r.goal}</span>}
+                      </td>
+                      <td>{r.status === 'parked' ? 'Parkert' : r.owner}</td>
+                      <td>{r.first_step}</td>
+                      <td>{fmtDate(r.due)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : s.type === 'plan' ? (
             <PlanTable rows={s.rows} compact />
           ) : (
             <>
@@ -85,6 +111,7 @@ export function SummaryView({ sections, title }) {
                   {s.items.map((i) => (
                     <li key={i.id}>
                       <span className="answer-text">{i.text}</span>
+                      {i.note && <span className="answer-meta">{i.note}</span>}
                       {(i.link || typeof i.votes === 'number') && (
                         <span className="answer-meta">
                           {i.link ? `Støtter: ${i.link}` : ''}

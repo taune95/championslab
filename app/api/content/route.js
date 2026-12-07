@@ -2,9 +2,9 @@ import { getSession, newVoterId, attachVoter } from '@/lib/session';
 import { db } from '@/lib/supabase';
 import { json, fail } from '@/lib/http';
 import { WORKSHOP } from '@/lib/config';
-import { ownersOf, voterKey, pairOf, pairMembers } from '@/lib/pairs';
+import { ownersOf, voterKey, pairOf, pairMembers, ownerFor } from '@/lib/pairs';
 import { loadAll } from '@/lib/load';
-import { sourceId, visible, voteCounts, linkOptions, contextBlocks, planRows, summary, buildSteps } from '@/lib/flow';
+import { sourceId, visible, voteCounts, linkOptions, contextBlocks, planRows, summary, buildSteps, goalsOf, goalVoteFor, boardData, actionCards, ownershipRows } from '@/lib/flow';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,6 +93,29 @@ export async function GET(req) {
       if (qu.context_question_ids?.length) contexts[qu.id] = contextBlocks(qu, all);
     }
 
+    // Ekstra data for de nye spørsmålstypene
+    const extras = {};
+    for (const qu of qs) {
+      if (!openCats.has(qu.category_id)) continue;
+      const cfg = qu.config || {};
+      if (qu.kind === 'vote' && cfg.polished) extras[qu.id] = { polished: qu.facilitator_text || '', polishedLabel: cfg.polished_label || 'Pusset versjon' };
+      if (qu.kind === 'milestones') extras[qu.id] = { goals: goalsOf(goalVoteFor(qu, qs), responses, votes) };
+      if (qu.kind === 'board') extras[qu.id] = { ...boardData(qu, all), tags: cfg.tags || [], myOwner: ownerFor(qu, s) };
+      if (qu.kind === 'actioncard') extras[qu.id] = { ...actionCards(qu, all), myOwner: ownerFor(qu, s), checklist: cfg.checklist || [] };
+      if (qu.kind === 'ownership') {
+        const rows = ownershipRows(qu, all);
+        extras[qu.id] = {
+          rows,
+          max: cfg.max_per_person || 2,
+          rules: cfg.rules || '',
+          locked: qu.locked,
+          turn: all.state?.turn_name || null,
+          me: s.n,
+          myCount: rows.filter((r) => r.owner && r.owner === s.n).length,
+        };
+      }
+    }
+
     const categories = cats.map((cat) => {
       const list = qs.filter((x) => x.category_id === cat.id);
       return { ...cat, questionCount: list.length, questions: cat.is_open ? list : [] };
@@ -104,12 +127,13 @@ export async function GET(req) {
         question_id: x.question_id,
         group_name: x.group_name,
         author: x.author,
+        fields: x.fields || {},
         answer: x.answer,
         created_at: x.created_at,
         link: x.link_response_id ? responses.find((y) => y.id === x.link_response_id)?.answer || null : null,
       }));
     const myPair = pairOf(s.n);
-    const res = json({ group: s.g, name: s.n, pair: myPair, pairMembers: myPair ? pairMembers(myPair) : [], categories, responses: mine, ballots, flow, links, contexts, numbers });
+    const res = json({ group: s.g, name: s.n, pair: myPair, pairMembers: myPair ? pairMembers(myPair) : [], categories, responses: mine, ballots, flow, links, contexts, numbers, extras });
     return attachVoter(res, s, voter);
   } catch (e) {
     return fail(e);

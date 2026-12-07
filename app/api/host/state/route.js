@@ -9,6 +9,17 @@ export const dynamic = 'force-dynamic';
 export async function POST(req) {
   if (!isHost(req)) return fail('Kun for vert', 401);
   const body = await req.json().catch(() => ({}));
+  if (!('view' in body)) {
+    // Delvis oppdatering: kortvisning, timer og hvem som velger
+    const patch = { updated_at: new Date().toISOString() };
+    if ('present_index' in body) patch.present_index = Math.max(0, Number(body.present_index) || 0);
+    if (body.timer === 'start') patch.timer_started_at = new Date().toISOString();
+    if (body.timer === 'stop') patch.timer_started_at = null;
+    if ('turn_name' in body) patch.turn_name = body.turn_name || null;
+    const { error } = await db().from('workshop_state').update(patch).eq('id', 1);
+    if (error) return fail(error);
+    return json({ ok: true });
+  }
   const view = body.view || null;
   if (view && !['question', 'summary', 'final'].includes(view)) return fail('Ukjent visning', 400);
   try {
@@ -26,6 +37,8 @@ export async function POST(req) {
       view,
       active_question_id: questionId,
       active_category_id: view ? categoryId : null,
+      present_index: 0,
+      timer_started_at: null,
       updated_at: new Date().toISOString(),
     });
     if (error) return fail(error);

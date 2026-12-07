@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Header, { logout } from '@/components/Header';
 import { WORKSHOP } from '@/lib/config';
 import { ContextBlocks, SummaryView } from '@/components/Flow';
+import { StoryForm, FieldsForm, MilestonesView, BoardView, ActionCardForm, OwnershipView } from '@/components/Kinds';
 import { createContext, useContext } from 'react';
 
 const Me = createContext({ name: null, pair: null, pairMembers: [] });
@@ -70,7 +71,7 @@ export default function WorkshopPage() {
   return (
     <div className="page">
       <Header>
-        {data?.group && <span className="group-pill">{data.group}</span>}
+        {(data?.name || data?.group) && <span className="group-pill">{WORKSHOP.groups.length === 1 && data?.name ? data.name : data.group}</span>}
         <button className="btn btn-quiet" onClick={logout}>
           Logg ut
         </button>
@@ -191,6 +192,7 @@ export default function WorkshopPage() {
                   responses={byQuestion[q.id] || []}
                   ballot={data.ballots?.[q.id]}
                   linkOptions={data.links?.[q.id] || []}
+                  extras={data.extras?.[q.id]}
                   onChange={load}
                 />
               </div>
@@ -203,9 +205,17 @@ export default function WorkshopPage() {
   );
 }
 
-function QuestionCard({ index, question, responses, ballot, onChange, linkOptions }) {
+function QuestionCard({ index, question, responses, ballot, onChange, linkOptions, extras }) {
+  const k = question.kind;
+  const common = { index, question, onChange, extras, responses, modeNote: <ModeNote question={question} /> };
+  if (k === 'story') return <StoryForm {...common} />;
+  if (k === 'milestones') return <MilestonesView {...common} />;
+  if (k === 'board') return <BoardView {...common} />;
+  if (k === 'actioncard') return <ActionCardForm {...common} />;
+  if (k === 'ownership') return <OwnershipView {...common} />;
+  if (k === 'text' && question.config?.fields?.length) return <FieldsForm {...common} />;
   if (ballot?.phase === 'vote') return <VoteCard index={index} question={question} ballot={ballot} onChange={onChange} />;
-  if (ballot?.phase === 'result') return <ResultCard index={index} question={question} ballot={ballot} />;
+  if (ballot?.phase === 'result') return <ResultCard index={index} question={question} ballot={ballot} extras={extras} />;
   if (question.kind === 'vote') return <WaitingCard index={index} question={question} ballot={ballot} />;
   if (question.kind === 'plan')
     return (
@@ -245,6 +255,7 @@ function FlowView({ data, byQuestion, onChange }) {
               responses={byQuestion[q.id] || []}
               ballot={data.ballots?.[q.id]}
               linkOptions={f.linkOptions}
+              extras={data.extras?.[q.id]}
               onChange={onChange}
             />
           )}
@@ -410,7 +421,8 @@ function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) 
   const asPair = question.work_mode === 'pair' && me.pair;
   const owner = asPair ? me.pair : me.name;
   if (owner) responses = responses.filter((r) => !r.group_name || r.group_name === owner || r.author === me.name);
-  const [draft, setDraft] = useState('');
+  const prefix = question.config?.prefix || '';
+  const [draft, setDraft] = useState(prefix);
   const [linkId, setLinkId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -429,7 +441,7 @@ function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) 
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
-      setDraft('');
+      setDraft(prefix);
       setSent(true);
       setTimeout(() => setSent(false), 2500);
       await onChange();
@@ -480,7 +492,7 @@ function AnswerCard({ index, question, responses, onChange, linkOptions = [] }) 
         />
         {error && <p className="error">{error}</p>}
         <div className="q-actions">
-          <button className="btn btn-primary" disabled={busy || !draft.trim() || (linkOptions.length > 0 && !linkId)}>
+          <button className="btn btn-primary" disabled={busy || !draft.trim() || draft.trim() === prefix.trim() || (linkOptions.length > 0 && !linkId)}>
             {busy ? 'Sender ...' : 'Send inn'}
           </button>
           {sent && <span className="ok">Sendt til verten</span>}
@@ -658,14 +670,20 @@ function VoteCard({ index, question, ballot, onChange }) {
 }
 
 // Resultat: tiltakene rangert etter antall stemmer
-function ResultCard({ index, question, ballot }) {
+function ResultCard({ index, question, ballot, extras }) {
   const max = Math.max(1, ...ballot.options.map((o) => o.votes));
   return (
     <section className="question" id={`q-${question.id}`}>
       <p className="q-index">Spørsmål {index}: resultat</p>
       <h2>{question.text}</h2>
+      {extras?.polished !== undefined && (
+        <div className="polished">
+          <p className="polished-label">{extras.polishedLabel}</p>
+          <p className="polished-text">{extras.polished || 'Fasilitator pusser på formuleringen ...'}</p>
+        </div>
+      )}
       <p className="muted">
-        {ballot.voters} {ballot.voters === 1 ? 'person' : 'personer'} prioriterte tiltakene.
+        {ballot.voters} har stemt.
       </p>
       <ol className="ranking">
         {ballot.options.map((o, i) => (

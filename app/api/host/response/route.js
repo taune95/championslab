@@ -43,6 +43,18 @@ export async function POST(req) {
     } else if (b.action === 'confirm') {
       const { error } = await sb.from('responses').update({ confirmed: Boolean(b.value) }).eq('id', Number(b.id));
       if (error) return fail(error);
+    } else if (b.action === 'milestone') {
+      const { error } = await sb.from('responses').update({ milestone: String(b.text || '') }).eq('id', Number(b.id));
+      if (error) return fail(error);
+    } else if (b.action === 'cluster') {
+      const ids = (b.ids || []).map(Number).filter(Boolean);
+      const name = String(b.name || '').trim().slice(0, 120);
+      if (!ids.length || !name) return fail('Velg kort og skriv et navn', 400);
+      const { error } = await sb.from('responses').update({ cluster: name }).in('id', ids);
+      if (error) return fail(error);
+    } else if (b.action === 'uncluster') {
+      const { error } = await sb.from('responses').update({ cluster: null }).eq('id', Number(b.id));
+      if (error) return fail(error);
     } else {
       return fail('Ukjent handling', 400);
     }

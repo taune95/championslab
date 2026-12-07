@@ -3,7 +3,7 @@ import { db } from '@/lib/supabase';
 import { fail } from '@/lib/http';
 import { WORKSHOP } from '@/lib/config';
 import { loadAll } from '@/lib/load';
-import { visible, summary, planRows } from '@/lib/flow';
+import { visible, summary, planRows, actionCards, ownershipRows, fmtDue } from '@/lib/flow';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +46,19 @@ export async function GET(req) {
     for (const x of votes) voteCount[x.response_id] = (voteCount[x.response_id] || 0) + 1;
     const textOf = (id) => responses.find((r) => r.id === id)?.answer || '';
 
+    const ownQ = questions.filter((x) => x.kind === 'ownership');
+    if (format === 'plan' && ownQ.length) {
+      const rows = [['Tiltak', 'Mål', 'Eier', 'Status', 'Første steg', 'Frist', 'Ferdig når', 'Spredning', 'Timer per uke', 'Par']];
+      for (const oq of ownQ) {
+        const srcQ = questions.find((x) => x.id === oq.source_question_id);
+        const cards = srcQ ? actionCards(srcQ, all).cards : [];
+        for (const r of ownershipRows(oq, all)) {
+          const c = cards.find((x) => x.id === r.id) || { fields: {} };
+          rows.push([r.tiltak, r.goal, r.owner, r.status === 'parked' ? 'Parkert' : r.owner ? 'Aktiv' : 'Ikke fordelt', r.first_step, fmtDue(r.due), c.fields.done_when || '', c.fields.spread || '', c.fields.hours || '', c.owner || '']);
+        }
+      }
+      return file(csv(rows), 'text/csv', `handlingsplan-${stamp}.csv`);
+    }
     if (format === 'plan') {
       const rows = [['Oppgave', 'Tiltak', 'Hovedansvarlig', 'Ansvar bekreftet', 'Bidragsytere', 'Første steg', 'Frist', 'Ønsket resultat']];
       for (const q of questions.filter((x) => x.kind === 'plan')) {
@@ -90,6 +103,13 @@ export async function GET(req) {
     let md = `# ${WORKSHOP.title}\n\nEksportert ${fmtTime(new Date().toISOString())}.\n\n## Resultat\n`;
     for (const sec of summary(all, null)) {
       md += `\n### ${sec.title}\n`;
+      if (sec.type === 'ownership') {
+        md += '\n| Tiltak | Mål | Eier | Første steg | Frist |\n|---|---|---|---|---|\n';
+        for (const r of sec.rows) {
+          md += `| ${[r.tiltak, r.goal, r.status === 'parked' ? 'Parkert' : r.owner, r.first_step, fmtDue(r.due)].map((c) => oneLine(c).replace(/\|/g, '/')).join(' | ')} |\n`;
+        }
+        continue;
+      }
       if (sec.type === 'plan') {
         if (!sec.rows.length) md += '\n(Ingen oppgaver)\n';
         else {
@@ -105,7 +125,7 @@ export async function GET(req) {
       if (sec.provisional && sec.items.length) md += '\nForeløpig rangering etter stemmer. Verten har ikke bekreftet utvalget.\n';
       md += '\n';
       for (const i of sec.items) {
-        const extra = [i.link ? `støtter: ${oneLine(i.link)}` : '', typeof i.votes === 'number' ? `${i.votes} stemmer` : ''].filter(Boolean).join(', ');
+        const extra = [i.link ? `støtter: ${oneLine(i.link)}` : '', i.note ? oneLine(i.note) : '', typeof i.votes === 'number' ? `${i.votes} stemmer` : ''].filter(Boolean).join(', ');
         md += `- ${oneLine(i.text)}${extra ? ` (${extra})` : ''}\n`;
       }
     }

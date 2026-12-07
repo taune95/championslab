@@ -4,7 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { WORKSHOP } from '@/lib/config';
 import { ownerLabel } from '@/lib/pairs';
 import { SummaryView, PlanTable } from '@/components/Flow';
-import { sourceId, visible, summary, planRows, buildSteps } from '@/lib/flow';
+import { sourceId, visible, summary, planRows, buildSteps, goalsOf, goalVoteFor, boardData, actionCards, ownershipRows, fmtDue } from '@/lib/flow';
+import { BoardColumns } from '@/components/Kinds';
+import { CardFields } from '@/components/HostKinds';
 
 // Storskjerm. Når verten styrer fremdriften, viser skjermen steget deltakerne følger.
 // Ellers følger den spørsmålet verten sist startet eller avsluttet prioritering på (eller ?q=).
@@ -59,6 +61,17 @@ export default function PriorityScreen() {
 
     const number = buildSteps(data.categories, data.questions || all).steps.find((s) => s.question_id === q.id)?.number;
     if (q.kind === 'plan') return { q, number, plan: planRows(q, data.responses, ctx.plan, ctx.volunteers) };
+    if (q.kind === 'story') {
+      const items = visible(data.responses, q.id);
+      return { q, number, special: 'story', items, idx: Math.min(st?.present_index || 0, Math.max(0, items.length - 1)) };
+    }
+    if (q.kind === 'milestones') return { q, number, special: 'milestones', goals: goalsOf(goalVoteFor(q, ctx.questions), ctx.responses, ctx.votes) };
+    if (q.kind === 'board') return { q, number, special: 'board', ...boardData(q, ctx) };
+    if (q.kind === 'actioncard') {
+      const { cards } = actionCards(q, ctx);
+      return { q, number, special: 'actioncard', cards, idx: Math.min(st?.present_index || 0, Math.max(0, cards.length - 1)), timer: q.config?.timer || 60, started: st?.timer_started_at };
+    }
+    if (q.kind === 'ownership') return { q, number, special: 'ownership', rows: ownershipRows(q, ctx), turn: st?.turn_name, rules: q.config?.rules };
     const rs = visible(data.responses, sourceId(q));
     const votes = (data.votes || []).filter((v) => v.question_id === q.id);
     const count = {};
@@ -76,7 +89,8 @@ export default function PriorityScreen() {
           : order(a.group_name) - order(b.group_name) || a.created_at.localeCompare(b.created_at)
       );
     const max = Math.max(1, ...items.map((x) => x.votes));
-    return { q, number, items, voters, confirmed, max, showCounts };
+    const polished = q.config?.polished && q.phase === 'result' ? q.facilitator_text || '' : null;
+    return { q, number, items, voters, confirmed, max, showCounts, polished };
   }, [data, fixedId, showLive]);
 
   // Krymper teksten til alt får plass på skjermen uten å bla
@@ -129,6 +143,8 @@ export default function PriorityScreen() {
         </section>
       )}
 
+      {view?.special && <Special view={view} />}
+
       {view?.q && view.plan && (
         <section className="pscreen-body">
           <p className="pscreen-cat">{view.q.category.title}</p>
@@ -137,7 +153,7 @@ export default function PriorityScreen() {
         </section>
       )}
 
-      {view?.q && !view.plan && (
+      {view?.q && !view.plan && !view.special && (
         <section className="pscreen-body">
           <p className="pscreen-cat">
             {view.q.category.title}
@@ -161,6 +177,12 @@ export default function PriorityScreen() {
             {view.q.phase === 'answer' && view.q.kind !== 'vote' && <>Gruppene sender inn forslag. {view.items.length} forslag så langt.</>}
           </p>
 
+          {view.polished !== null && view.polished !== undefined && (
+            <div className="polished on-screen">
+              <p className="polished-label">{view.q.config?.polished_label || 'Pusset versjon'}</p>
+              <p className="polished-text">{view.polished || 'Fasilitator pusser på formuleringen ...'}</p>
+            </div>
+          )}
           <ol
             className={`pscreen-list${view.q.phase === 'result' ? ' result' : ''}${view.items.length > 6 ? ' two-col' : ''}`}
             style={view.items.length > 6 ? { gridTemplateRows: `repeat(${Math.ceil(view.items.length / 2)}, auto)` } : undefined}
@@ -192,4 +214,143 @@ export default function PriorityScreen() {
       </div>
     </main>
   );
+}
+
+// Storskjermvisninger for de nye spørsmålstypene
+function Special({ view }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!view.started) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [view.started]);
+  const head = (
+    <>
+      <p className="pscreen-cat">
+        {view.q.category.title}
+        {view.number ? `. Spørsmål ${view.number}` : ''}
+      </p>
+      <h1>{view.q.text}</h1>
+    </>
+  );
+
+  if (view.special === 'story') {
+    const s = view.items[view.idx];
+    return (
+      <section className="pscreen-body">
+        {head}
+        {!s && <p className="pscreen-status">Sakene vises her når de er sendt inn.</p>}
+        {s && (
+          <article className="story-card big">
+            <p className="story-kicker">Intranett · Consulting · desember 2027</p>
+            <h2>{s.fields?.title || s.answer}</h2>
+            {s.fields?.lead && <p className="story-lead">{s.fields.lead}</p>}
+            <p className="answer-meta">
+              {s.author || s.group_name}. Sak {view.idx + 1} av {view.items.length}
+            </p>
+          </article>
+        )}
+      </section>
+    );
+  }
+
+  if (view.special === 'milestones') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        <div className="goal-cards big">
+          {view.goals.map((g) => (
+            <article key={g.id} className="goal-card">
+              <p className="goal-label">{g.label}</p>
+              <p className="goal-text">{g.text}</p>
+              <p className="goal-ms-label">Milepæl om tre måneder</p>
+              <p className={g.milestone ? 'goal-ms' : 'goal-ms muted'}>{g.milestone || 'Skrives nå ...'}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (view.special === 'board') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        <BoardColumns goals={view.goals} cards={view.cards} big />
+      </section>
+    );
+  }
+
+  if (view.special === 'actioncard') {
+    const c = view.cards[view.idx];
+    const started = view.started ? new Date(view.started).getTime() : null;
+    const left = started ? Math.max(0, view.timer - Math.floor((now - started) / 1000)) : view.timer;
+    return (
+      <section className="pscreen-body">
+        {head}
+        {!c && <p className="pscreen-status">Tiltakskortene vises her når de er lagret.</p>}
+        {c && (
+          <article className="action-card big">
+            <div className="action-top">
+              <p className="goal-label">
+                {c.goal?.label}, {c.owner}. Kort {view.idx + 1} av {view.cards.length}
+              </p>
+              <span className={`timer${started && left <= 10 ? ' low' : ''}${started && left === 0 ? ' done' : ''}`}>
+                {started ? `${left} s` : `${view.timer} s`}
+              </span>
+            </div>
+            {started && (
+              <span className="timer-bar">
+                <span className="timer-fill" style={{ width: `${(left / view.timer) * 100}%` }} />
+              </span>
+            )}
+            <h2>{c.fields.tiltak || c.text}</h2>
+            {c.goal && (
+              <p className="muted">
+                Mål: {c.goal.text}
+                {c.goal.milestone ? `. Milepæl: ${c.goal.milestone}` : ''}
+              </p>
+            )}
+            <CardFields c={c} />
+          </article>
+        )}
+      </section>
+    );
+  }
+
+  if (view.special === 'ownership') {
+    return (
+      <section className="pscreen-body">
+        {head}
+        <p className="pscreen-status">{view.q.locked ? 'Listen er låst.' : view.turn ? `Nå velger ${view.turn}.` : 'Alle kan velge.'}</p>
+        <div className="plan-scroll">
+          <table className="plan-table">
+            <thead>
+              <tr>
+                <th>Tiltak</th>
+                <th>Eier</th>
+                <th>Første steg</th>
+                <th>Frist</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.rows.map((r) => (
+                <tr key={r.id} className={r.status === 'parked' ? 'parked' : ''}>
+                  <td>
+                    <strong>{r.tiltak}</strong>
+                    {r.goal && <span className="answer-meta">{r.goal}</span>}
+                  </td>
+                  <td>{r.status === 'parked' ? 'Parkert' : r.owner || ''}</td>
+                  <td>{r.first_step}</td>
+                  <td>{fmtDue(r.due)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {view.rules && <div className="rules-footer on-screen">{view.rules}</div>}
+      </section>
+    );
+  }
+  return null;
 }

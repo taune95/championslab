@@ -6,6 +6,8 @@ import { WORKSHOP } from '@/lib/config';
 import { SummaryView } from '@/components/Flow';
 import { buildSteps, stepKey, summary, visible, voteCounts, linkOptions, planRows } from '@/lib/flow';
 import { expectedOwners, ownerLabel } from '@/lib/pairs';
+import { PresentControls, PolishedEditor, MilestoneEditor, BoardHost, ActionCardsHost, OwnershipHost } from '@/components/HostKinds';
+import { actionCards } from '@/lib/flow';
 
 const clock = (d) => d.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const time = (iso) => new Date(iso).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
@@ -359,7 +361,7 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
   const voters = new Set((data.votes || []).filter((v) => v.question_id === q.id).map((v) => v.voter_id)).size;
   const confirmedCount = (data.confirmations || []).filter((c) => c.question_id === q.id).length;
   const expected = expectedOwners(q);
-  const waiting = kind !== 'text' ? [] : expected.filter((o) => !items.some((r) => r.group_name === o || r.author === o));
+  const waiting = !['text', 'story', 'board'].includes(kind) || isVote ? [] : expected.filter((o) => !items.some((r) => r.group_name === o || r.author === o));
   const links = srcQ ? linkOptions(srcQ, data.questions, data.responses, data.votes || []) : [];
 
   async function setPhase(p) {
@@ -377,7 +379,8 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
   }
 
   const tagText =
-    kind === 'plan' ? 'Handlingsplan' : phase === 'vote' ? 'Avstemming pågår' : phase === 'result' ? 'Resultat vises' : kind === 'vote' ? 'Klargjør forslag' : 'Svarrunde';
+    { story: 'Framtidssak', milestones: 'Milepæler', board: 'Idétavle', actioncard: 'Tiltakskort', ownership: q.locked ? 'Låst' : 'Eierskap' }[kind] ||
+    (kind === 'plan' ? 'Handlingsplan' : phase === 'vote' ? 'Avstemming pågår' : phase === 'result' ? 'Resultat vises' : kind === 'vote' ? 'Klargjør forslag' : 'Svarrunde');
 
   return (
     <section className={`h-question phase-${phase}${active ? ' is-active' : ''}`}>
@@ -417,9 +420,20 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
                 Start avstemming
               </button>
             )}
-            {phase === 'vote' && (
+            {phase === 'vote' && !q.config?.lock_top && (
               <button className="btn btn-primary" onClick={() => setPhase('result')}>
                 Avslutt og vis resultat
+              </button>
+            )}
+            {phase === 'vote' && q.config?.lock_top && (
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  await post('/api/host/question', { id: q.id, lock_winners: true });
+                  reload();
+                }}
+              >
+                {q.config.lock_top === 1 ? 'Avslutt og lås vinneren' : `Avslutt og lås de ${q.config.lock_top} øverste`}
               </button>
             )}
             {phase === 'result' && (
@@ -442,8 +456,19 @@ function HostQuestion({ q, number, data, ctx, fresh, active, onActivate, reload 
       </div>
 
       {kind === 'plan' && <PlanEditor q={q} data={data} reload={reload} />}
+      {kind === 'story' && <PresentControls count={items.length} state={data.state} active={active} reload={reload} />}
+      {kind === 'milestones' && <MilestoneEditor q={q} data={data} reload={reload} />}
+      {kind === 'board' && <BoardHost q={q} data={data} reload={reload} />}
+      {kind === 'actioncard' && (
+        <>
+          <PresentControls count={actionCards(q, { ...ctx }).cards.length} state={data.state} active={active} timer={q.config?.timer} reload={reload} />
+          <ActionCardsHost q={q} data={data} reload={reload} />
+        </>
+      )}
+      {kind === 'ownership' && <OwnershipHost q={q} data={data} reload={reload} />}
+      {kind === 'vote' && q.config?.polished && phase === 'result' && <PolishedEditor q={q} reload={reload} />}
 
-      {kind !== 'plan' && !isVote && (
+      {['text', 'story'].includes(kind) && !isVote && (
         <ItemList
           items={items}
           data={data}
