@@ -229,6 +229,30 @@ export function AreaBoardHost({ q, data, reload }) {
   const max = q.config?.max_prior || 5;
   const info = (a, patch) => ({ winner_id: a.winner_id, representative: a.representative, prioritized: a.prioritized, ...patch });
 
+  if (board.chooseTask) {
+    const missing = people.filter((n) => !board.choices[n]);
+    return (
+      <>
+        <div className="present-bar">
+          <span className="answer-meta">
+            {Object.keys(board.choices).length} av {people.length} har valgt arbeidsoppgave.
+            {missing.length ? ` Mangler: ${missing.join(', ')}.` : ''}
+          </span>
+          <button
+            className={`btn ${q.locked ? 'btn-secondary' : 'btn-primary'}`}
+            onClick={async () => {
+              await post('/api/host/question', { id: q.id, locked: !q.locked });
+              reload();
+            }}
+          >
+            {q.locked ? 'Lås opp valgene' : 'Lås valgene'}
+          </button>
+        </div>
+        <AreaColumns board={board} />
+      </>
+    );
+  }
+
   return (
     <>
       <div className="present-bar">
@@ -377,7 +401,7 @@ export function Plan30Host({ q, data, reload }) {
   const p = plan30(q, ctxOf(data));
   const people = WORKSHOP.participants || [];
   const setRow = async (r, patch) => {
-    await kvSet(q.id, [{ key: `exp:${r.id}`, value: { owner: r.owner || '', deliverable: r.deliverable || '', due: r.due || '', ...patch } }]);
+    await kvSet(q.id, [{ key: `exp:${r.id}`, value: { title: r.title || '', owner: r.owner || '', deliverable: r.deliverable || '', due: r.due || '', ...patch } }]);
     reload();
   };
   const setMeta = async (patch) => {
@@ -393,15 +417,21 @@ export function Plan30Host({ q, data, reload }) {
               <th>Eksperiment</th>
               <th>Eier</th>
               <th>Første leveranse</th>
-              <th>Frist</th>
+              {p.showDue && <th>Frist</th>}
             </tr>
           </thead>
           <tbody>
             {p.rows.map((r) => (
               <tr key={r.id}>
                 <td>
-                  <strong>{r.title}</strong>
-                  <span className="answer-meta">{r.label}</span>
+                  {p.free ? (
+                    <Live value={r.title} input max={80} placeholder={r.label} disabled={q.locked} onSave={(t) => setRow(r, { title: t })} />
+                  ) : (
+                    <>
+                      <strong>{r.title}</strong>
+                      <span className="answer-meta">{r.label}</span>
+                    </>
+                  )}
                 </td>
                 <td>
                   <select value={r.owner || ''} disabled={q.locked} onChange={(e) => setRow(r, { owner: e.target.value })}>
@@ -416,28 +446,32 @@ export function Plan30Host({ q, data, reload }) {
                 <td>
                   <Live value={r.deliverable} input max={120} disabled={q.locked} onSave={(t) => setRow(r, { deliverable: t })} />
                 </td>
-                <td>
-                  <input type="date" value={r.due || ''} disabled={q.locked} onChange={(e) => setRow(r, { due: e.target.value })} />
-                </td>
+                {p.showDue && (
+                  <td>
+                    <input type="date" value={r.due || ''} disabled={q.locked} onChange={(e) => setRow(r, { due: e.target.value })} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {!p.rows.length && <p className="muted">Lås eksperimentene i avstemmingen først.</p>}
+      {!p.rows.length && <p className="muted">Ingen eksperimenter ennå.</p>}
       <div className="plan-grid">
         <label className="plan-field">
           <span>Neste møte</span>
           <input type="date" value={p.meta.next_meeting || ''} disabled={q.locked} onChange={(e) => setMeta({ next_meeting: e.target.value })} />
         </label>
-        <label className="plan-field">
+        <label className="plan-field" style={{ display: p.metaFields.includes('demo') ? undefined : 'none' }}>
           <span>Demo av resultater</span>
           <input type="date" value={p.meta.demo || ''} disabled={q.locked} onChange={(e) => setMeta({ demo: e.target.value })} />
         </label>
-        <label className="plan-field wide-field">
-          <span>Hvordan deler vi med Consulting?</span>
-          <Live value={p.meta.share} rows={2} max={200} disabled={q.locked} onSave={(t) => setMeta({ share: t })} />
-        </label>
+        {p.metaFields.includes('share') && (
+          <label className="plan-field wide-field">
+            <span>Hvordan deler vi med Consulting?</span>
+            <Live value={p.meta.share} rows={2} max={200} disabled={q.locked} onSave={(t) => setMeta({ share: t })} />
+          </label>
+        )}
       </div>
       <button
         className={`btn ${q.locked ? 'btn-secondary' : 'btn-primary'}`}

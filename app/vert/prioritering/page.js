@@ -75,7 +75,7 @@ export default function PriorityScreen() {
     if (q.kind === 'info') return { q, number, special: 'info', pin, title: q.config?.title || q.text, body: q.facilitator_text || q.config?.body || '' };
     if (q.kind === 'sortboard') return { q, number, special: 'sortboard', pin, board: sortBoard(q, ctx) };
     if (q.kind === 'areaboard') return { q, number, special: 'areaboard', pin, board: areaBoard(q, ctx) };
-    if (q.kind === 'plan30') return { q, number, special: 'plan30', pin, plan: plan30(q, ctx) };
+    if (q.kind === 'plan30') return { q, number, special: 'plan30', pin, p30: plan30(q, ctx) };
     if (q.kind === 'story') {
       const items = visible(data.responses, q.id);
       return { q, number, special: 'story', items, idx: Math.min(st?.present_index || 0, Math.max(0, items.length - 1)) };
@@ -169,7 +169,7 @@ export default function PriorityScreen() {
 
       {view?.special && <Special view={view} />}
 
-      {view?.q && view.plan && (
+      {view?.q && view.plan && !view.special && (
         <section className="pscreen-body">
           <p className="pscreen-cat">{view.q.category.title}</p>
           <h1>{view.q.text}</h1>
@@ -299,10 +299,12 @@ function Special({ view }) {
     return (
       <section className="pscreen-body">
         {head}
-        <article className="info-card big">
-          <p className="present-title">{view.title}</p>
-          <p className="info-body">{view.body}</p>
-        </article>
+        {(view.body || '').trim() && (
+          <article className="info-card big">
+            {view.title && view.title !== view.q.text && <p className="present-title">{view.title}</p>}
+            <p className="info-body">{view.body}</p>
+          </article>
+        )}
       </section>
     );
   }
@@ -331,7 +333,7 @@ function Special({ view }) {
       <section className="pscreen-body">
         {head}
         {pinBox}
-        <Plan30Table plan={view.plan} />
+        <Plan30Table plan={view.p30} />
       </section>
     );
   }

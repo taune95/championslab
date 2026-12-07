@@ -514,3 +514,4 @@ select:focus { border-color: var(--charcoal); outline: none; }
   .report-page { padding: 0; }
   .summary-section, .exp-card { break-inside: avoid; }
 }
+.chosen-by { font-size: 0.8rem; font-weight: 700; color: var(--cobalt); }

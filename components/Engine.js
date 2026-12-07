@@ -206,7 +206,7 @@ export function FormCard({ index, question, responses, extras, onChange, modeNot
   const max = c.max_submissions || 1;
   const mine = responses.filter((r) => !extras?.owner || r.group_name === extras.owner);
   const editing = max === 1 ? mine[0] : null;
-  const [vals, setVals] = useState(editing ? editing.fields : initial(defs));
+  const [vals, setVals] = useState(editing ? editing.fields : { ...initial(defs), ...(extras?.prefill?.task ? { task: extras.prefill.task } : {}) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -215,6 +215,10 @@ export function FormCard({ index, question, responses, extras, onChange, modeNot
     if (editing) setVals(editing.fields || {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id]);
+  useEffect(() => {
+    if (!editing && extras?.prefill?.task && !vals.task) setVals((v) => ({ ...v, task: extras.prefill.task }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extras?.prefill?.task]);
 
   const problem = invalid(defs, vals);
   const canAdd = max > 1 ? mine.length < max : true;
@@ -267,7 +271,11 @@ export function FormCard({ index, question, responses, extras, onChange, modeNot
 
       {extras?.area && (
         <p className="muted small-note">
-          {extras.area.area ? `Ditt område: ${extras.area.area}.` : 'Du har ikke fått et område ennå. Du kan skrive arbeidsoppgaven selv.'}
+          {extras.area.chosen
+            ? `Din arbeidsoppgave: ${extras.area.chosen}.`
+            : extras.area.area
+              ? `Ditt område: ${extras.area.area}.`
+              : 'Du har ikke valgt arbeidsoppgave ennå. Du kan skrive den selv.'}
         </p>
       )}
 
@@ -368,10 +376,12 @@ export function InfoCard({ index, question, extras, big = false }) {
       {index ? <p className="q-index">Spørsmål {index}</p> : null}
       <h2 className={big ? 'big-h' : ''}>{question.text}</h2>
       {!big && <StepBadge question={question} />}
-      <article className={`info-card${big ? ' big' : ''}`}>
-        <p className="present-title">{extras?.title}</p>
-        <p className="info-body">{extras?.body}</p>
-      </article>
+      {(extras?.body || '').trim() && (
+        <article className={`info-card${big ? ' big' : ''}`}>
+          {extras?.title && extras.title !== question.text && <p className="present-title">{extras.title}</p>}
+          <p className="info-body">{extras.body}</p>
+        </article>
+      )}
     </section>
   );
 }
@@ -424,7 +434,35 @@ export function AreaBoardView({ index, question, extras, onChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const myArea = x.assignments?.[x.me] || '';
+  const myTask = x.choices?.[x.me]?.task_id || null;
   const prioritized = x.areas.filter((a) => a.prioritized);
+  async function choose(p) {
+    setBusy(true);
+    setError('');
+    try {
+      await send('POST', '/api/area', { question_id: question.id, response_id: p.id });
+      await onChange();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (x.chooseTask) {
+    return (
+      <section className="question wide" id={`q-${question.id}`}>
+        {index ? <p className="q-index">Spørsmål {index}</p> : null}
+        <h2>{question.text}</h2>
+        <StepBadge question={question} />
+        {question.help_text && <p className="muted">{question.help_text}</p>}
+        <p className={`turn-note${myTask ? '' : ' mine'}`}>
+          {x.locked ? 'Valgene er låst.' : myTask ? `Du har valgt: ${x.choices[x.me].task}. Du kan bytte til en annen.` : 'Trykk «Velg denne» på arbeidsoppgaven du vil jobbe med.'}
+        </p>
+        {error && <p className="error">{error}</p>}
+        <AreaColumns board={x} myTask={myTask} onChoose={x.locked || busy ? null : choose} />
+      </section>
+    );
+  }
 
   async function vote(p) {
     setBusy(true);
@@ -482,7 +520,7 @@ export function AreaBoardView({ index, question, extras, onChange }) {
   );
 }
 
-export function AreaColumns({ board, voting = false, myVotes = [], onVote, showVotes = false, big = false }) {
+export function AreaColumns({ board, voting = false, myVotes = [], onVote, showVotes = false, big = false, onChoose, myTask }) {
   return (
     <div className={`board${big ? ' big' : ''}`}>
       {board.areas.map((a) => (
@@ -510,6 +548,12 @@ export function AreaColumns({ board, voting = false, myVotes = [], onVote, showV
                     </button>
                   )}
                   {win && <span className="chosen-tag">Valgt</span>}
+                  {board.chooseTask && p.chosenBy?.length > 0 && <span className="chosen-by">Valgt av {p.chosenBy.join(', ')}</span>}
+                  {board.chooseTask && onChoose !== undefined && (
+                    <button className={`btn ${myTask === p.id ? 'btn-primary' : 'btn-secondary'} vote-btn`} disabled={!onChoose || myTask === p.id} onClick={() => onChoose && onChoose(p)}>
+                      {myTask === p.id ? 'Ditt valg' : 'Velg denne'}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -520,6 +564,8 @@ export function AreaColumns({ board, voting = false, myVotes = [], onVote, showV
     </div>
   );
 }
+
+export const META_LABELS = { next_meeting: 'Neste møte', demo: 'Demo av resultater', share: 'Hvordan deler vi med Consulting?' };
 
 export function Plan30Table({ plan }) {
   if (!plan) return null;
@@ -532,37 +578,31 @@ export function Plan30Table({ plan }) {
               <th>Eksperiment</th>
               <th>Eier</th>
               <th>Første leveranse</th>
-              <th>Frist</th>
+              {plan.showDue !== false && <th>Frist</th>}
             </tr>
           </thead>
           <tbody>
             {plan.rows.map((r) => (
               <tr key={r.id}>
                 <td>
-                  <strong>{r.title}</strong>
-                  <span className="answer-meta">{r.label}</span>
+                  <strong>{r.title || r.label}</strong>
+                  {r.title && <span className="answer-meta">{r.label}</span>}
                 </td>
                 <td>{r.owner || ''}</td>
                 <td>{r.deliverable || ''}</td>
-                <td>{fmtDue(r.due)}</td>
+                {plan.showDue !== false && <td>{fmtDue(r.due)}</td>}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <dl className="blocks meta">
-        <div className="block">
-          <dt>Neste møte</dt>
-          <dd>{fmtDue(plan.meta.next_meeting) || 'Ikke satt'}</dd>
-        </div>
-        <div className="block">
-          <dt>Demo av resultater</dt>
-          <dd>{fmtDue(plan.meta.demo) || 'Ikke satt'}</dd>
-        </div>
-        <div className="block">
-          <dt>Hvordan deler vi med Consulting?</dt>
-          <dd>{plan.meta.share || 'Ikke satt'}</dd>
-        </div>
+        {(plan.metaFields || ['next_meeting', 'demo', 'share']).map((k) => (
+          <div key={k} className="block">
+            <dt>{META_LABELS[k]}</dt>
+            <dd>{(k === 'share' ? plan.meta[k] : fmtDue(plan.meta[k])) || 'Ikke satt'}</dd>
+          </div>
+        ))}
       </dl>
     </>
   );
@@ -588,6 +628,7 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
     <div className="summary report">
       <h1>{title}</h1>
       <p className="muted">{WORKSHOP.title}</p>
+      {rep.hasExpectations !== false && (
       <section className="summary-section">
         <h2>Prioriterte forventninger</h2>
         <div className="report-cols">
@@ -607,6 +648,7 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
           ))}
         </div>
       </section>
+      )}
       {rep.hours && (
         <section className="summary-section">
           <h2>Timer per uke</h2>
@@ -614,12 +656,14 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
           <p className="answer-meta">{rep.hours.per.map((p) => `${p.name}: ${p.hours}`).join(', ')}</p>
         </section>
       )}
+      {rep.mandate && (
+        <section className="summary-section">
+          <h2>Mandat og ambisjon</h2>
+          <p className="pinned-text">{rep.mandate}</p>
+        </section>
+      )}
       <section className="summary-section">
-        <h2>Mandat og ambisjon</h2>
-        <p className="pinned-text">{rep.mandate || 'Ikke skrevet ennå.'}</p>
-      </section>
-      <section className="summary-section">
-        <h2>Prioriterte arbeidsområder</h2>
+        <h2>Arbeidsområder og arbeidsoppgaver</h2>
         {!rep.areas.length && <p className="muted">Ingen prioritert ennå.</p>}
         <ul className="summary-list">
           {rep.areas.map((a) => (
@@ -633,7 +677,7 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
         </ul>
       </section>
       <section className="summary-section">
-        <h2>Tre eksperimenter</h2>
+        <h2>Eksperimenter de neste 30 dagene</h2>
         {rep.experiments.map((e) => (
           <article key={e.id} className="exp-card">
             <p className="goal-label">{e.label}</p>
@@ -643,7 +687,7 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
                 ...e.blocks.filter((b) => b.label !== 'Arbeidsoppgave'),
                 { label: 'Eier', value: e.owner || 'Ikke satt' },
                 { label: 'Første leveranse', value: e.deliverable || 'Ikke satt' },
-                { label: 'Frist', value: fmtDue(e.due) || 'Ikke satt' },
+                ...(rep.showDue !== false ? [{ label: 'Frist', value: fmtDue(e.due) || 'Ikke satt' }] : []),
               ]}
             />
           </article>
@@ -652,11 +696,10 @@ export function ReportView({ rep, title = 'Sluttrapport' }) {
       <section className="summary-section">
         <h2>Møteplan</h2>
         <Blocks
-          blocks={[
-            { label: 'Neste møte', value: fmtDue(rep.meetings.next_meeting) || 'Ikke satt' },
-            { label: 'Demo av resultater', value: fmtDue(rep.meetings.demo) || 'Ikke satt' },
-            { label: 'Deling med Consulting', value: rep.meetings.share || 'Ikke satt' },
-          ]}
+          blocks={(rep.metaFields || ['next_meeting', 'demo', 'share']).map((k) => ({
+            label: META_LABELS[k],
+            value: (k === 'share' ? rep.meetings[k] : fmtDue(rep.meetings[k])) || 'Ikke satt',
+          }))}
         />
       </section>
       <section className="summary-section">
